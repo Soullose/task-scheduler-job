@@ -43,7 +43,8 @@ public class SchedulerJobPO {
     @Column(name = "enable", nullable = false, comment = "是否启用")
     private boolean enable = true;
 
-    @Column(name = "trigger", length = 16, comment = "调度模式: cron|interval；为空时按 cron/interval 列推断")
+    // trigger 是 MySQL 保留字；不加引号时 ddl-auto 建表会在该列语法失败（interval 同理）
+    @Column(name = "`trigger`", length = 16, comment = "调度模式: cron|interval；为空时按 cron/interval 列推断")
     private String trigger;
 
     @Column(name = "cron", length = 50, comment = "cron 表达式（Spring 六字段秒级）")
