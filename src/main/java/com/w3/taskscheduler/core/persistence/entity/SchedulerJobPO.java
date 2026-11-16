@@ -44,7 +44,7 @@ public class SchedulerJobPO {
     @Column(name = "cron", length = 50, comment = "cron 表达式（Spring 六字段秒级）")
     private String cron;
 
-    @Column(name = "interval", length = 50, comment = "固定间隔时长文本（trigger=interval，如 200s/3m/2h/PT1H）")
+    @Column(name = "`interval`", length = 50, comment = "固定间隔时长文本（trigger=interval，如 200s/3m/2h/PT1H）")
     private String interval;
 
     @Column(name = "interval_mode", length = 16, comment = "interval 推进模式: rate(缺省)/delay")
