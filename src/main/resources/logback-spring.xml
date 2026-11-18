@@ -44,8 +44,8 @@
     <!-- 你项目自己的包，按需调 DEBUG -->
     <logger name="com.w3.taskscheduler" level="DEBUG" />
 
-    <!-- Hibernate SQL：DEBUG 打印 SQL，TRACE 打印参数绑定值 -->
-    <logger name="org.hibernate.SQL" level="DEBUG" />
+    <!-- 查具体 SQL 时再打开。DEBUG 只有语句，参数要再打开下面那行 TRACE。 -->
+    <!-- <logger name="org.hibernate.SQL" level="DEBUG" /> -->
     <!-- <logger name="org.hibernate.orm.jdbc.bind" level="TRACE" /> -->
 
     <!-- 全局兜底保持 INFO，避免其他框架刷屏 -->
