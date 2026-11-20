@@ -23,7 +23,7 @@ public interface ExecutionRecordRepository extends JpaRepository<JobExecutionPO,
      * 用 {@code id IN (SELECT ... LIMIT n)} 而不是 {@code DELETE ... LIMIT}：
      * PostgreSQL 的 DELETE 本身不支持 LIMIT，子查询取主键是等价且可走索引的写法。
      *
-     * @param cutoff    保留期截止时刻，删除 end_at 早于它的记录
+     * @param cutoff 保留期截止时刻，删除 end_at 早于它的记录
      * @param batchSize 单批最大删除条数
      * @return 本批实际删除条数
      */
@@ -40,4 +40,18 @@ public interface ExecutionRecordRepository extends JpaRepository<JobExecutionPO,
             )
             """, nativeQuery = true)
     int deleteSuccessBatchBefore(@Param("cutoff") Instant cutoff, @Param("batchSize") int batchSize);
+
+    @Transactional
+    @Modifying
+    @Query(value = """
+            DELETE FROM t_job_execution
+            WHERE id IN (
+                SELECT id FROM t_job_execution
+                WHERE execution_status = 'SKIPPED'
+                  AND end_at < :cutoff
+                ORDER BY end_at
+                LIMIT :batchSize
+            )
+            """, nativeQuery = true)
+    int deleteSkipBatchBefore(@Param("cutoff") Instant cutoff, @Param("batchSize") int batchSize);
 }
