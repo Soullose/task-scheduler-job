@@ -11,7 +11,7 @@
 - **虚拟线程执行**：任务业务逻辑运行在虚拟线程中，不占用平台触发线程，适合 IO 密集型任务。
 - **并发防重**：通过 Semaphore 闸门控制，默认不允许同一任务重叠执行（可按任务或全局覆盖）。闸门由执行业务的虚拟线程在**业务实际结束**时释放，而不是在 `timeout` 到点写 TIMEOUT 记录时释放——超时后仍在后台收尾的那一份执行会一直占着闸门，后续触发记 `SKIPPED`，保证同一任务同时最多只有一份执行在跑。
 - **超时中断**：单次执行超过 `timeout` 通过 `FutureTask.cancel(true)` 真正中断业务虚拟线程并记录 `TIMEOUT`（中断是协作式的：业务不响应中断时仍可能继续跑完，但此时闸门不会被提前归还）。
-- **失败重试**：按 `max-retries` 顺序重试；任务异常被隔离，不影响调度器与其他任务。
+- **失败重试**：按 `max-retries` 顺序重试，两次尝试之间等待 `retry-delay`（未配置、`0` 或负数则立即重试）；任务异常被隔离，不影响调度器与其他任务。
 - **执行记录持久化**：每次触发生成一条终态执行记录（SUCCESS / FAILED / TIMEOUT / SKIPPED / INTERRUPTED），经异步落库队列（`ExecutionPersistExecutor`）由 JPA 写入 PostgreSQL `t_job_execution`。
 - **终态记录幂等**：同一次触发由 `AtomicBoolean` 保证只落一条终态记录，超时取消与业务线程补跑不会产生重复记录；成功记录写入真实尝试次数。
 - **优雅停机**：取消调度 → 等待业务虚拟线程收尾 → flush 异步落库队列（best-effort）。
@@ -126,7 +126,7 @@ mvnw.cmd test
 | `handler` | 处理器全限定类名 |
 | `timeout` | 单次执行超时（如 `60s`），超时中断并记录 `TIMEOUT` |
 | `max-retries` | 失败后的最大重试次数（默认 `0`，即不重试） |
-| `retry-delay` | 重试间隔（字段已定义，当前实现未使用） |
+| `retry-delay` | 失败后、下一次重试前的等待（如 `5s`）。未配置、`0` 或负数则立即重试。等待算在同一次触发的 `timeout` 内，超时会打断等待并记 `TIMEOUT` |
 | `allow-concurrent` | 任务级覆盖全局并发设置 |
 | `run-on-startup` | 程序启动后是否立即执行一次（默认 `false`；enabled=true 时生效；cron 与 interval 均适用——interval 任务的周期首次触发在其后一个 interval，与本次即时执行不重叠） |
 | `params` | 自定义参数，通过 `TaskContext.params()` 获取 |
@@ -375,5 +375,4 @@ scheduler/
 - cron 仅支持 Spring 六字段秒级格式（秒 分 时 日 月 周）；需要任意秒级周期或“从注册时刻起按相位锚定”的调度请改用 `interval` 模式。
 - `interval` 任务的执行记录中 `cron` 快照为空（执行记录目前只保存 cron 字段，未落库 interval 调度信息）。
 - 非 SUCCESS 终态的 `attempts` 多为 0：重试循环尚未把尝试计数接到失败/超时路径，目前仅成功记录能写入真实尝试次数。
-- `retry-delay` 字段已定义，但当前重试实现未使用重试间隔。
 - 异步落库为尽力而为：落库失败只计入 `scheduler.execution.persist.failed.total`，不回打业务线程。

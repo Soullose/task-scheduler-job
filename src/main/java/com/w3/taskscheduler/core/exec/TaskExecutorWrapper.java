@@ -31,7 +31,7 @@ import lombok.extern.slf4j.Slf4j;
  * <li>按 {@code allowConcurrent} 决定是否使用 Semaphore 做任务级并发闸门，默认串行，避免同一任务重叠执行；</li>
  * <li>将实际执行提交到虚拟线程，调度线程不被业务阻塞；</li>
  * <li>用 {@code future.get(timeout, ...)} 施加超时控制，超时后取消并记录 TIMEOUT；</li>
- * <li>业务失败时按 {@code maxRetries} 顺序重试，每次触发最终都会生成一条执行记录；</li>
+ * <li>业务失败时按 {@code maxRetries} 顺序重试，两次尝试之间等待 {@code retryDelay}（未配置、0 或负数则立即重试）；每次触发最终都会生成一条执行记录；</li>
  * <li>catch(Throwable) 隔离单个任务的异常，不影响调度器与其他任务。</li>
  * </ul>
  *
@@ -226,9 +226,10 @@ public class TaskExecutorWrapper {
      * <li>每轮循环 attempt 自增，调用 {@link TaskInvoker#invoke} 执行 handler；</li>
      * <li>成功 → 记录 SUCCESS（写入真实尝试次数）；</li>
      * <li>被中断 → 记录 INTERRUPTED 并结束；</li>
-     * <li>其他 Throwable → 未超过 maxRetries 则继续下一轮，超过则记录 FAILED 放弃。</li>
+     * <li>其他 Throwable → 未超过 maxRetries 则按 {@code retryDelay} 等待后继续下一轮，超过则记录 FAILED 放弃。</li>
      * </ol>
-     * 注意：当前实现未使用 {@code retryDelay}，失败后立即重试；且失败记录中的 attempts 取自 Builder
+     * 重试等待算在同一次触发的 {@code timeout} 里：超时取消或停机会打断 {@code Thread.sleep}，
+     * 此时放弃剩余重试。失败记录中的 attempts 仍取自 Builder
      * （未调用 noteAttempt 时恒为 0），与成功记录的真实尝试次数口径不一致。
      *
      * @param def 任务定义
@@ -262,9 +263,28 @@ public class TaskExecutorWrapper {
                     );
                     return Outcome.failed(t.getMessage());
                 }
-                // 未超过 maxRetries：继续下一轮重试（当前未应用 retryDelay，立即重试）
+                try {
+                    awaitRetryDelay(def, attempt, t);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    log.warn("任务[{}] 重试等待被中断，放弃剩余重试", def.taskId());
+                    return Outcome.interrupted();
+                }
             }
         }
+    }
+
+    /**
+     * 失败且仍有剩余重试时，等待 {@code retryDelay} 再进入下一轮。
+     * 未配置、0 或负数表示立即重试。等待可被中断（超时取消 / 停机）。
+     */
+    private static void awaitRetryDelay(TaskDefinition def, int attempt, Throwable cause) throws InterruptedException {
+        Duration delay = def.retryDelay();
+        if (delay == null || delay.isZero() || delay.isNegative()) {
+            return;
+        }
+        log.warn("任务[{}] 第 {} 次执行失败，{} 后重试：{}", def.taskId(), attempt, delay, cause.toString());
+        Thread.sleep(delay);
     }
 
     private void recordOnce(ExecutionRecord.Builder rec, AtomicBoolean terminal,
