@@ -67,7 +67,7 @@ mvnw.cmd test
 | 属性 | 默认值 | 说明 |
 | --- | --- | --- |
 | `scheduler.timezone` | 系统默认时区（示例为 `Asia/Shanghai`） | Cron 计算的基准时区 |
-| `scheduler.shutdown-timeout` | `30s` | 绑定在 `SchedulerProperties`；**当前 `SchedulerLifecycle` 仍写死等待 30s**，改 YAML 暂不生效 |
+| `scheduler.shutdown-timeout` | `30s` | 优雅停机时等待在途虚拟线程结束的最长时间；超时后强制中断。`0` 表示不等待。未配置或为负时回退 30s |
 | `scheduler.scheduler-pool-size` | `2` | 触发线程池大小（平台线程，仅负责触发，不执行业务） |
 | `scheduler.allow-concurrent` | `false` | 全局默认：是否允许同一任务重叠执行 |
 | `scheduler.execution-history-size` | `1000` | 已定义，**当前未接入**（执行记录经事件异步落库，无内存环形缓冲） |
@@ -349,7 +349,7 @@ scheduler/
 - 执行记录生成，经异步队列 JPA 持久化到 `t_job_execution`
 - 终态记录幂等：一次触发只落一条终态记录；成功记录写入真实尝试次数
 - Spring 容器 Handler 调用：按 bean 名称 / 目标类名 / 实现类名匹配，兼容 AOP 代理
-- 优雅停机：取消调度 → 等待虚拟线程收尾（当前写死 30s）→ `persistExecutor.drain(5s)`
+- 优雅停机：取消调度 → 等待虚拟线程收尾（`scheduler.shutdown-timeout`）→ `persistExecutor.drain(5s)`
 - 运行时任务控制与 REST 管理接口：增删改 / 启停 / 手动触发 / reload（只写 DB，写后自动 reload）
 - Actuator 自定义指标：虚拟线程存活/创建、任务终态计数、耗时、异步落库失败数
 - 发布目录：`mvn package` 生成 `scheduler/`，含启动脚本、外部任务配置与独立 JDK 目录
@@ -362,7 +362,6 @@ scheduler/
 
 - 执行历史查询 API（目前执行记录只写不查）
 - `execution-history-size` 属性接入（当前执行记录直接异步落库，该属性未使用）
-- `scheduler.shutdown-timeout` 接入 `SchedulerLifecycle`（当前优雅停机等待时长写死为 30s）
 - 基于阈值的虚拟线程 / 跳过率 / 超时率告警与 Webhook 通知
 
 ## 已知限制
