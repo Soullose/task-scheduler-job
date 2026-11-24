@@ -63,4 +63,6 @@ tasks:
     interval-mode: rate
     handler: "com.w3.taskscheduler.jobs.handler.TestHandler"
     description: "演示 interval 固定间隔调度：每 200 秒执行一次（rate 模式）"
+    max-retries: 3
+    retry-delay: 5s
     run-on-startup: false # 程序启动后立即执行一次（不依赖 cron）
