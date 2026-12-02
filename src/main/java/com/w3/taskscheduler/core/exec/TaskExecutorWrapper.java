@@ -31,11 +31,13 @@ import lombok.extern.slf4j.Slf4j;
  * <li>按 {@code allowConcurrent} 决定是否使用 Semaphore 做任务级并发闸门，默认串行，避免同一任务重叠执行；</li>
  * <li>将实际执行提交到虚拟线程，调度线程不被业务阻塞；</li>
  * <li>用 {@code future.get(timeout, ...)} 施加超时控制，超时后取消并记录 TIMEOUT；</li>
- * <li>业务失败时按 {@code maxRetries} 顺序重试，两次尝试之间等待 {@code retryDelay}（未配置、0 或负数则立即重试）；每次触发最终都会生成一条执行记录；</li>
+ * <li>业务失败时按 {@code maxRetries} 顺序重试，两次尝试之间等待 {@code retryDelay}（未配置、0
+ * 或负数则立即重试）；每次触发最终都会生成一条执行记录；</li>
  * <li>catch(Throwable) 隔离单个任务的异常，不影响调度器与其他任务。</li>
  * </ul>
  *
- * <p><b>并发闸门的生命周期（防内存堆积的关键）</b>：闸门由真正执行业务的虚拟线程在
+ * <p>
+ * <b>并发闸门的生命周期（防内存堆积的关键）</b>：闸门由真正执行业务的虚拟线程在
  * <b>业务实际结束</b>时释放，而不是在 {@code timeout} 到点、写下 TIMEOUT 记录时释放。
  * 原因是超时取消是<b>协作式</b>的：{@code FutureTask.cancel(true)} 只保证发出中断信号，
  * 业务若不响应中断（不可中断的 IO/锁等待/忽略 InterruptedException）会继续在后台运行，
@@ -62,7 +64,7 @@ public class TaskExecutorWrapper {
      * 提交一次任务触发：
      * <ol>
      * <li>非并发任务先抢闸门，抢不到说明上一轮还在执行（含超时后仍在后台收尾的那一轮），
-     *     直接生成 SKIPPED 记录并返回，不排队、不派生新执行；</li>
+     * 直接生成 SKIPPED 记录并返回，不排队、不派生新执行；</li>
      * <li>抢到闸门后把实际执行放入虚拟线程，闸门由业务线程在真正结束时释放。</li>
      * </ol>
      *
@@ -121,7 +123,7 @@ public class TaskExecutorWrapper {
      * <li>线程被中断 → 记录 INTERRUPTED；其他异常统一记录 FAILED。</li>
      * </ol>
      *
-     * @param def  任务定义
+     * @param def 任务定义
      * @param gate 任务级并发闸门（{@code allowConcurrent=true} 时为 {@code null}）
      */
     private void executeWithTimeOutAndRetry(TaskDefinition def, Semaphore gate) {
@@ -152,8 +154,10 @@ public class TaskExecutorWrapper {
         } catch (RuntimeException e) {
             // 执行器已关闭/拒绝（RejectedExecutionException）：业务不会开始，立即归还闸门并记录失败
             releaseGate(gate, permitReleased);
-            recordOnce(rec, terminal, attemptCounter, ExecutionStatus.FAILED,
-                    "任务提交被拒绝：" + e.getMessage(), attemptCounter.get());
+            recordOnce(
+                    rec, terminal, attemptCounter, ExecutionStatus.FAILED,
+                    "任务提交被拒绝：" + e.getMessage(), attemptCounter.get()
+            );
             return;
         }
 
@@ -253,13 +257,13 @@ public class TaskExecutorWrapper {
                 // 虚拟线程被中断后 socket 已被 JDK 关闭，后续请求只会继续抛 "Closed by interrupt"，
                 // 既浪费重试次数，也会把「取消」误记成业务失败。
                 if (Thread.currentThread().isInterrupted()) {
-                    log.warn("任务[{}] 执行线程已被中断（任务超时或停机），放弃剩余重试", def.taskId());
+                    log.warn("任务[{}] 执行线程已被中断（任务超时或停机），放弃剩余重试", def.name());
                     return Outcome.interrupted();
                 }
                 if (attempt > def.maxRetries()) {
                     log.error(
                             "任务[{}] 重试 {} 次后仍失败，放弃（不影响调度器与其他任务）",
-                            def.taskId(), attempt, t
+                            def.name(), attempt, t
                     );
                     return Outcome.failed(t.getMessage());
                 }
@@ -267,7 +271,7 @@ public class TaskExecutorWrapper {
                     awaitRetryDelay(def, attempt, t);
                 } catch (InterruptedException ie) {
                     Thread.currentThread().interrupt();
-                    log.warn("任务[{}] 重试等待被中断，放弃剩余重试", def.taskId());
+                    log.warn("任务[{}] 重试等待被中断，放弃剩余重试", def.name());
                     return Outcome.interrupted();
                 }
             }
