@@ -6,12 +6,21 @@ spring:
     ansi:
       enabled: always
 
+  # datasource:
+  #   type: com.zaxxer.hikari.HikariDataSource
+  #   url: jdbc:postgresql://127.0.0.1:5432/open
+  #   username: postgres
+  #   password: 123456789
+  #   driver-class-name: org.postgresql.Driver
+  #   hikari:
+  #     minimum-idle: 5
+  #     maximum-pool-size: 10
   datasource:
     type: com.zaxxer.hikari.HikariDataSource
-    url: jdbc:postgresql://127.0.0.1:5432/open
-    username: postgres
-    password: 123456789
-    driver-class-name: org.postgresql.Driver
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
     hikari:
       minimum-idle: 5
       maximum-pool-size: 10
