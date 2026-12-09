@@ -17,10 +17,10 @@ spring:
   #     maximum-pool-size: 10
   datasource:
     type: com.zaxxer.hikari.HikariDataSource
-    url: ${DB_URL}
-    username: ${DB_USERNAME}
-    password: ${DB_PASSWORD}
-    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: ${DB_URL:jdbc:postgresql://118.178.89.112:54132/IGIX_8Y?options=-c%20timezone=Asia/Shanghai}
+    username: ${DB_USERNAME:admin}
+    password: ${DB_PASSWORD:Jzsoft724@}
+    driver-class-name: org.postgresql.Driver
     hikari:
       minimum-idle: 5
       maximum-pool-size: 10

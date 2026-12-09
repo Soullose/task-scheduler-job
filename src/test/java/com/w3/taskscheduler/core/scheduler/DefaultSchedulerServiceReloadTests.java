@@ -201,7 +201,7 @@ class DefaultSchedulerServiceReloadTests {
         private List<TaskDefinition> target = List.of();
 
         StubSource() {
-            super(null, null, null);
+            super(null, null, null, null);
         }
 
         void setTarget(List<TaskDefinition> target) {

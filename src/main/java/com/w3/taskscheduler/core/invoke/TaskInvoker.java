@@ -48,6 +48,22 @@ public class TaskInvoker {
         invokeByReflection(handler, ctx); // 通道 2：未实现接口的类，反射执行
     }
 
+    /** 本应用能否解析该 handler：接口 Bean 匹配（同 findHandler）或类可加载（不触发静态初始化） */
+    public boolean canResolve(String handler) {
+        if (handler == null || handler.isBlank()) {
+            return false;
+        }
+        if (findHandler(handler) != null) {
+            return true;
+        }
+        try {
+            Class.forName(handler, false, TaskInvoker.class.getClassLoader());
+            return true;
+        } catch (ClassNotFoundException | LinkageError e) {
+            return false;
+        }
+    }
+
     /**
      * 循环查找匹配
      * 

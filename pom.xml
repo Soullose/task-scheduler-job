@@ -11,7 +11,7 @@
     </parent>
     <groupId>com.w3</groupId>
     <artifactId>task-scheduler</artifactId>
-    <version>0.0.1-SNAPSHOT</version>
+    <version>0.0.2-SNAPSHOT</version>
     <name>task-scheduler</name>
     <description>task-scheduler</description>
     <url>https://github.com/Soullose/task-scheduler-job</url>

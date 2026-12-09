@@ -1,12 +1,14 @@
 package com.w3.taskscheduler.core.config;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 
 import com.w3.taskscheduler.config.SchedulerProperties;
+import com.w3.taskscheduler.core.invoke.TaskInvoker;
 import com.w3.taskscheduler.core.model.TaskDefinition;
 
 import lombok.RequiredArgsConstructor;
@@ -18,7 +20,8 @@ import lombok.extern.slf4j.Slf4j;
  * <li>{@code YAML}：强制只读 YAML（{@code task-config-location}），跳过 DB；</li>
  * <li>{@code AUTO}（默认）：先读 {@code t_scheduler_job}（{@link DatabaseTaskConfigLoader}）——
  *     <ul>
- *     <li>读库成功且有行 → 全部以 DB 为准，忽略 YAML；</li>
+ *     <li>读库成功且有行 → 以 DB 为准，忽略 YAML；但跳过 handler 在本应用不可解析的行
+ *         （多项目共库隔离，warn）；有行但全被跳过 ≠ 空表，不兜底 YAML；</li>
  *     <li>表为空 / 读库层失败（{@link DataAccessException}，如连接或查询异常）→ 整份兜底读取 YAML；</li>
  *     <li>读到数据但某行不合法（{@link IllegalArgumentException}）→ 快速失败抛给启动流程，不兜底、不静默跳过。</li>
  *     </ul>
@@ -35,6 +38,8 @@ public class TaskConfigSource {
     private final TaskConfigLoader yamlLoader;
     /** DB 任务加载器：从 t_scheduler_job 读取（auto 模式主路径） */
     private final DatabaseTaskConfigLoader databaseLoader;
+    /** Handler 可解析性检查：多项目共库时只注册本应用认识的 handler（bean 匹配或类可加载） */
+    private final TaskInvoker taskInvoker;
 
     /**
      * 按任务源配置加载启动任务定义列表（可能为空）。
@@ -54,8 +59,24 @@ public class TaskConfigSource {
                         schedulerProperties.getTaskConfigLocation());
                 return yamlLoader.load();
             }
-            log.info("event=task.source source=db tasks={}", dbDefs.size());
-            return dbDefs;
+            // 共库隔离过滤必须在 isEmpty 兜底判断之后：有行但全被跳过不是空表，不得兜底 YAML
+            List<TaskDefinition> usable = new ArrayList<>(dbDefs.size());
+            int skipped = 0;
+            for (TaskDefinition def : dbDefs) {
+                if (taskInvoker.canResolve(def.handler())) {
+                    usable.add(def);
+                } else {
+                    skipped++;
+                    log.warn("event=db.task.skip taskId={} name={} handler={} reason=handler 在本应用不可解析"
+                            + "（无匹配 Spring bean 且类不可加载），跳过注册", def.taskId(), def.name(), def.handler());
+                }
+            }
+            if (skipped > 0) {
+                log.warn("event=db.task.skip.summary rows={} usable={} skipped={}（多项目共库：仅执行本应用可解析 handler 的任务）",
+                        dbDefs.size(), usable.size(), skipped);
+            }
+            log.info("event=task.source source=db tasks={}", usable.size());
+            return usable;
         } catch (DataAccessException e) {
             log.warn("event=task.source db.read.failed -> 读库失败，兜底读取 YAML: {}（原因: {}）",
                     schedulerProperties.getTaskConfigLocation(), e.toString());

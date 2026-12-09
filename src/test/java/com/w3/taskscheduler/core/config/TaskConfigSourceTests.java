@@ -4,6 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.time.Duration;
@@ -15,6 +19,7 @@ import org.springframework.dao.DataAccessException;
 
 import com.w3.taskscheduler.config.SchedulerProperties;
 import com.w3.taskscheduler.config.SchedulerProperties.TaskSource;
+import com.w3.taskscheduler.core.invoke.TaskInvoker;
 import com.w3.taskscheduler.core.model.TaskDefinition;
 
 /**
@@ -27,6 +32,7 @@ class TaskConfigSourceTests {
     private SchedulerProperties props;
     private StubYamlLoader yaml;
     private StubDbLoader db;
+    private TaskInvoker invoker;
 
     @BeforeEach
     void setUp() {
@@ -61,7 +67,7 @@ class TaskConfigSourceTests {
 
         List<TaskDefinition> result = source().loadStartupTasks();
 
-        assertSame(dbDefs, result, "auto 模式 DB 有行时应全部以 DB 为准");
+        assertEquals(dbDefs, result, "auto 模式 DB 有行时应全部以 DB 为准");
         assertEquals(1, db.calls);
         assertEquals(0, yaml.calls, "DB 有行时不应读 YAML");
     }
@@ -112,21 +118,69 @@ class TaskConfigSourceTests {
         assertEquals(0, yaml.calls, "行数据不合法应快速失败，不应兜底 YAML");
     }
 
+    // ---------- auto 模式：多项目共库，跳过本应用不可解析的 handler ----------
+
+    @Test
+    void autoAllRowsUnresolvableReturnsEmptyWithoutYamlFallback() throws IOException {
+        props.setTaskSource(TaskSource.AUTO);
+        init(List.of(def("yaml-task")), List.of(def("foreign-1"), def("foreign-2")), null);
+        when(invoker.canResolve(anyString())).thenReturn(false);
+
+        List<TaskDefinition> result = source().loadStartupTasks();
+
+        assertTrue(result.isEmpty(), "有行但全被跳过时应返回空列表");
+        assertEquals(1, db.calls);
+        assertEquals(0, yaml.calls, "有行但全被跳过不是空表，不得兜底 YAML");
+    }
+
+    @Test
+    void autoPartiallyResolvableKeepsOnlyLocalTasksInOrder() throws IOException {
+        props.setTaskSource(TaskSource.AUTO);
+        TaskDefinition local1 = def("local-1");
+        TaskDefinition foreign = def("foreign-1", "com.other.app.ForeignHandler");
+        TaskDefinition local2 = def("local-2");
+        init(List.of(def("yaml-task")), List.of(local1, foreign, local2), null);
+        when(invoker.canResolve("com.other.app.ForeignHandler")).thenReturn(false);
+
+        List<TaskDefinition> result = source().loadStartupTasks();
+
+        assertEquals(List.of(local1, local2), result, "仅保留本应用可解析的任务且保序");
+        assertEquals(0, yaml.calls);
+    }
+
+    @Test
+    void forcedYamlIsNotFiltered() throws IOException {
+        props.setTaskSource(TaskSource.YAML);
+        List<TaskDefinition> yamlDefs = List.of(def("yaml-foreign", "com.other.app.ForeignHandler"));
+        init(yamlDefs, List.of(), null);
+
+        List<TaskDefinition> result = source().loadStartupTasks();
+
+        assertSame(yamlDefs, result, "YAML 强制模式原样透传，不做可解析过滤");
+        verifyNoInteractions(invoker);
+    }
+
     // ---------- helpers ----------
 
     private TaskConfigSource source() {
-        return new TaskConfigSource(props, yaml, db);
+        return new TaskConfigSource(props, yaml, db, invoker);
     }
 
     private void init(List<TaskDefinition> yamlDefs, List<TaskDefinition> dbDefs, RuntimeException dbFailure) {
         yaml = new StubYamlLoader(yamlDefs);
         db = new StubDbLoader(dbDefs, dbFailure);
+        invoker = mock(TaskInvoker.class);
+        when(invoker.canResolve(anyString())).thenReturn(true);
     }
 
     private static TaskDefinition def(String taskId) {
+        return def(taskId, "com.w3.taskscheduler.jobs.handler.TestHandler");
+    }
+
+    private static TaskDefinition def(String taskId, String handler) {
         return new TaskDefinition(
                 taskId, taskId + "-name", true, "cron", "0/5 * * * * ?",
-                "com.w3.taskscheduler.jobs.handler.TestHandler",
+                handler,
                 Duration.ofSeconds(60), 0, null, null, false, null, null, null);
     }
 

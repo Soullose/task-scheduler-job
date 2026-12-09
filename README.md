@@ -109,6 +109,12 @@ mvnw.cmd test
 时延列与 YAML 同写法（`60s`/`200s`/`2h`/`PT1H`）。行数据不合法（坏 cron、无法推断 trigger、params 非 JSON 等）
 会在启动 / reload 时快速失败报错，**不**触发 YAML 兜底（兜底仅针对表为空 / 读库层失败）。
 
+**多项目共库**：多个应用可共用同一张 `t_scheduler_job`。各应用启动 / reload 时**只注册 handler 在本应用可解析的任务**
+（Spring bean 按 FQCN / beanName 匹配，或类路径可加载），其余行跳过并打 `event=db.task.skip` warn 日志——
+即“谁认识这个 Handler 谁执行”，避免捞到别家项目的任务后反复 `ClassNotFoundException`。
+注意：表有行但全被跳过 ≠ 空表，**不**触发 YAML 兜底；`task-source: yaml` 路径不做此过滤；
+REST list 仍展示全部行，对被跳过任务 trigger / enable 返回 404（不在本应用内存快照）。
+
 > `task-source: yaml` 时，REST 仍可写 DB，但 reload 只读 YAML，运行态不会吃到库变更；切回 `auto` 后再生效。
 
 ## 任务定义
@@ -368,6 +374,7 @@ scheduler/
 
 - 任务运行时状态不持久化：执行记录已通过 JPA 落库（`t_job_execution`），任务定义以 `t_scheduler_job`（或 YAML 兜底）为准；重启后按 `scheduler.task-source` 重新加载。执行历史目前只写不查，查询 API 尚未实现。
 - 不支持集群/分布式：并发闸门基于进程内 Semaphore，多实例部署会重复执行任务。
+- 多项目共库的跳过机制不等于集群支持：同一应用多实例仍会重复执行（见上条）；若两个项目 classpath 存在同名 Handler 类，双方都会加载并执行该任务。共库语义仅适用于“不同应用各跑各的 handler”。
 - 执行记录持久化依赖 PostgreSQL，未配置数据源时应用无法正常启动。
 - 超时中断为协作式：`FutureTask.cancel(true)` 会真正中断业务线程，但业务代码若不响应中断（忽略 `InterruptedException` 或阻塞调用不抛异常），任务仍可能继续执行；终态幂等保证此时也不会重复落记录。
   **此时该任务的并发闸门会一直被这份执行占用**：后续触发全部记 `SKIPPED`（`scheduler.task.skipped.total` 持续增长），日志出现 `event=task.stuck` 告警，直到这份执行自己结束。这是刻意的取舍——提前归还闸门会让慢任务被反复触发，每份都占着一份完整对象图，最终吃光堆；代价是卡死任务需要人工处置：停用该任务（`POST /api/tasks/{id}/disable`）并重启进程。

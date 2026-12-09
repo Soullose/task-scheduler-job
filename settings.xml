@@ -1,0 +1,25 @@
+<settings>
+    <servers>
+        <server>
+            <id>wangdeful-w3</id>
+            <username>cnb</username>
+            <!-- 请替换为您的访问令牌 -->
+            <password>29L15e32csfLzg3xUvid3eZqPrD</password>
+        </server>
+    </servers>
+    <profiles>
+        <profile>
+            <id>wangdeful-w3-profile</id>
+            <repositories>
+                <repository>
+                    <!-- 须与 server 的 id 一致 -->
+                    <id>wangdeful-w3</id>
+                    <url>https://maven.cnb.cool/wangdeful/w3/-/packages/</url>
+                </repository>
+            </repositories>
+            <activation>
+                <activeByDefault>true</activeByDefault>
+            </activation>
+        </profile>
+    </profiles>
+</settings>
