@@ -39,6 +39,10 @@ public class TaskConfigLoader {
     public List<TaskDefinition> load() throws IOException {
         log.info("schedulerProperties:{}", schedulerProperties);
         String taskConfigLocation = schedulerProperties.getTaskConfigLocation();
+        if (taskConfigLocation == null || taskConfigLocation.isBlank()) {
+            // 未配置位置时给出明确原因（否则 ResourceLoader 会抛无上下文的 IllegalArgumentException）
+            throw new FileNotFoundException("未配置 scheduler.task-config-location，无法读取 YAML 任务定义");
+        }
         Resource resource = resourceLoader.getResource(taskConfigLocation);
         if (!resource.exists()) {
             throw new FileNotFoundException("文件不存在: " + taskConfigLocation);

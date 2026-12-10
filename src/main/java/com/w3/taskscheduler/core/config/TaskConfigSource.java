@@ -19,12 +19,12 @@ import lombok.extern.slf4j.Slf4j;
  * <ul>
  * <li>{@code YAML}：强制只读 YAML（{@code task-config-location}），跳过 DB；</li>
  * <li>{@code AUTO}（默认）：先读 {@code t_scheduler_job}（{@link DatabaseTaskConfigLoader}）——
- *     <ul>
- *     <li>读库成功且有行 → 以 DB 为准，忽略 YAML；但跳过 handler 在本应用不可解析的行
- *         （多项目共库隔离，warn）；有行但全被跳过 ≠ 空表，不兜底 YAML；</li>
- *     <li>表为空 / 读库层失败（{@link DataAccessException}，如连接或查询异常）→ 整份兜底读取 YAML；</li>
- *     <li>读到数据但某行不合法（{@link IllegalArgumentException}）→ 快速失败抛给启动流程，不兜底、不静默跳过。</li>
- *     </ul>
+ * <ul>
+ * <li>读库成功且有行 → 以 DB 为准，忽略 YAML；但跳过 handler 在本应用不可解析的行
+ * （多项目共库隔离，warn）；有行但全被跳过 ≠ 空表，不兜底 YAML；</li>
+ * <li>表为空 / 读库层失败（{@link DataAccessException}，如连接或查询异常）→ 整份兜底读取 YAML；</li>
+ * <li>读到数据但某行不合法（{@link IllegalArgumentException}）→ 快速失败抛给启动流程，不兜底、不静默跳过。</li>
+ * </ul>
  * </li>
  * </ul>
  */
@@ -44,7 +44,7 @@ public class TaskConfigSource {
     /**
      * 按任务源配置加载启动任务定义列表（可能为空）。
      *
-     * @throws IOException              兜底/强制读取 YAML 时文件缺失或解析失败
+     * @throws IOException 兜底/强制读取 YAML 时文件缺失或解析失败
      * @throws IllegalArgumentException DB 行数据不合法（快速失败）
      */
     public List<TaskDefinition> loadStartupTasks() throws IOException {
@@ -55,9 +55,7 @@ public class TaskConfigSource {
         try {
             List<TaskDefinition> dbDefs = databaseLoader.load();
             if (dbDefs.isEmpty()) {
-                log.warn("event=task.source db.rows=0 -> 任务表为空，兜底读取 YAML: {}",
-                        schedulerProperties.getTaskConfigLocation());
-                return yamlLoader.load();
+                return fallbackToYaml("db.rows=0（任务表为空）");
             }
             // 共库隔离过滤必须在 isEmpty 兜底判断之后：有行但全被跳过不是空表，不得兜底 YAML
             List<TaskDefinition> usable = new ArrayList<>(dbDefs.size());
@@ -67,20 +65,44 @@ public class TaskConfigSource {
                     usable.add(def);
                 } else {
                     skipped++;
-                    log.warn("event=db.task.skip taskId={} name={} handler={} reason=handler 在本应用不可解析"
-                            + "（无匹配 Spring bean 且类不可加载），跳过注册", def.taskId(), def.name(), def.handler());
+                    log.warn(
+                            "event=db.task.skip taskId={} name={} handler={} reason=handler 在本应用不可解析"
+                                    + "（无匹配 Spring bean 且类不可加载），跳过注册",
+                            def.taskId(), def.name(), def.handler()
+                    );
                 }
             }
             if (skipped > 0) {
-                log.warn("event=db.task.skip.summary rows={} usable={} skipped={}（多项目共库：仅执行本应用可解析 handler 的任务）",
-                        dbDefs.size(), usable.size(), skipped);
+                log.warn(
+                        "event=db.task.skip.summary rows={} usable={} skipped={}（多项目共库：仅执行本应用可解析 handler 的任务）",
+                        dbDefs.size(), usable.size(), skipped
+                );
             }
             log.info("event=task.source source=db tasks={}", usable.size());
             return usable;
         } catch (DataAccessException e) {
-            log.warn("event=task.source db.read.failed -> 读库失败，兜底读取 YAML: {}（原因: {}）",
-                    schedulerProperties.getTaskConfigLocation(), e.toString());
-            return yamlLoader.load();
+            return fallbackToYaml("db.read.failed（读库失败: " + e + "）");
         }
+    }
+
+    /**
+     * 兜底读取 YAML 任务定义。
+     *
+     * <p>
+     * 作为库被宿主引用时宿主可能完全不配置 {@code scheduler.task-config-location}（只用任务表）；
+     * 此时没有可兜底的 YAML，以空任务列表启动并告警，而不是让宿主进程启动失败。
+     * 配置了位置时行为不变：读取失败（文件不存在 / 解析错误）仍向上抛 {@link IOException}。
+     */
+    private List<TaskDefinition> fallbackToYaml(String reason) throws IOException {
+        String location = schedulerProperties.getTaskConfigLocation();
+        if (location == null || location.isBlank()) {
+            log.warn(
+                    "event=task.source yaml.fallback.skipped reason={} detail=未配置 scheduler.task-config-location，以空任务列表启动",
+                    reason
+            );
+            return List.of();
+        }
+        log.warn("event=task.source {} -> 兜底读取 YAML: {}", reason, location);
+        return yamlLoader.load();
     }
 }

@@ -22,14 +22,13 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Component
 public class TaskInvoker {
-    /**
-     * 容器内全部 ScheduledTaskHandler 实现：beanName -> 实例（含代理）
-     */
+    /** 容器内全部 ScheduledTaskHandler 实现：beanName -> 实例（含代理） */
     private final Map<String, ScheduledTaskHandler> handlers;
 
     private final ApplicationContext applicationContext;
 
-    private TaskInvoker(ApplicationContext applicationContext) {
+    /** 公开构造器：独立应用由组件扫描实例化，作为库被宿主引用时由自动配置的 @Bean 方法显式创建 */
+    public TaskInvoker(ApplicationContext applicationContext) {
         this.applicationContext = applicationContext;
         this.handlers = applicationContext.getBeansOfType(ScheduledTaskHandler.class);
     }

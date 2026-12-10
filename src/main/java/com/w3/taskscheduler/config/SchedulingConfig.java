@@ -4,21 +4,20 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
+/**
+ * 独立应用模式下的触发线程池 Bean。
+ *
+ * <p>
+ * 作为库被宿主引用时本类<b>不参与装配</b>（宿主不扫描本包，自动配置也不导入它）：
+ * 宿主模式下线程池由 {@link SchedulerExecutors} 自持，避免 {@code TaskScheduler} 类型的 Bean
+ * 让宿主的调度自动配置退让 / 与宿主同名 Bean 冲突。两条路径共用
+ * {@link SchedulerExecutors#newTaskScheduler(SchedulerProperties)}，线程池参数只有一份定义。
+ */
 @Configuration
 public class SchedulingConfig {
 
     @Bean
     public ThreadPoolTaskScheduler taskScheduler(SchedulerProperties props) {
-        ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
-        scheduler.setPoolSize(props.getSchedulerPoolSize()); // 默认 2
-        scheduler.setThreadNamePrefix("sched-trigger-");
-        scheduler.setWaitForTasksToCompleteOnShutdown(false); // 触发任务微秒级，不等
-        scheduler.setAwaitTerminationSeconds(0);
-        // 取消注册（reload/停用/删除任务）时立即从 DelayedWorkQueue 摘掉已取消的条目。
-        // 默认 false 时被取消的周期任务会一直留在队列里直到它「下次到期」，长周期任务（如每天 00:00 的
-        // 清理任务）在反复 reload 下会累积大量已取消条目，属于隐性的堆增长。
-        scheduler.setRemoveOnCancelPolicy(true);
-        // scheduler.setClock(Clock.system(props.getTimezone()));
-        return scheduler;
+        return SchedulerExecutors.newTaskScheduler(props);
     }
 }

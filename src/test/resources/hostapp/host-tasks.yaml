@@ -1,0 +1,7 @@
+tasks:
+  # 兜底 YAML 里只有一条「未启用」任务：验证宿主模式下 YAML 兜底链路可用，又不会在测试期间触发任何执行
+  - name: "host_yaml_task"
+    enabled: false
+    trigger: cron
+    cron: "0 0 0 1 1 ?"
+    handler: "com.w3.taskscheduler.jobs.handler.TestHandler"

@@ -55,7 +55,8 @@ public class SchedulerLifecycle implements SmartLifecycle {
         virtualExecutor.shutdown(); // 停止接收新任务
         Duration shutdownTimeout = resolveShutdownTimeout();
         try {
-            if (!virtualExecutor.awaitTermination(shutdownTimeout.toSeconds(), TimeUnit.SECONDS)) {
+            // 用毫秒而不是秒：toSeconds() 会把亚秒级配置（如 250ms）截断成 0（= 不等待）
+            if (!virtualExecutor.awaitTermination(shutdownTimeout.toMillis(), TimeUnit.MILLISECONDS)) {
                 log.warn("等待虚拟线程执行超时 {}，强制中断", shutdownTimeout);
                 virtualExecutor.shutdownNow(); // ③ 中断剩余虚拟线程
                 virtualExecutor.awaitTermination(5, TimeUnit.SECONDS);

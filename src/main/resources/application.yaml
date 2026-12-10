@@ -20,7 +20,7 @@ spring:
     url: ${DB_URL:jdbc:postgresql://118.178.89.112:54132/IGIX_8Y?options=-c%20timezone=Asia/Shanghai}
     username: ${DB_USERNAME:admin}
     password: ${DB_PASSWORD:Jzsoft724@}
-    driver-class-name: org.postgresql.Driver
+    driver-class-name: ${DB_DRIVER:org.postgresql.Driver}
     hikari:
       minimum-idle: 5
       maximum-pool-size: 10
@@ -51,7 +51,7 @@ management:
 scheduler:
   timezone: "Asia/Shanghai" # 调度时区（cron 计算基准），默认系统时区
   shutdown-timeout: 30s # 优雅停机等待时长，默认 30s
-  scheduler-pool-size: 2 # 触发线程数（平台线程，仅负责触发），默认 2
+  scheduler-pool-size: 4 # 触发线程数（平台线程，仅负责触发），默认 2
   allow-concurrent: false # 全局默认：是否允许同一任务重叠执行
   execution-history-size: 1000 # 内存执行记录容量，默认 1000
   task-config-location: classpath:scheduler/tasks.yaml # 任务定义 YAML（作为 DB 为空/读库失败/强制 yaml 时的任务来源）

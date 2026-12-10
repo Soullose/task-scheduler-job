@@ -1,0 +1,4 @@
+com.w3.taskscheduler.config.TaskSchedulerAutoConfiguration
+com.w3.taskscheduler.config.TaskSchedulerJpaAutoConfiguration
+com.w3.taskscheduler.config.TaskSchedulerAdminAutoConfiguration
+com.w3.taskscheduler.config.TaskSchedulerMetricsAutoConfiguration

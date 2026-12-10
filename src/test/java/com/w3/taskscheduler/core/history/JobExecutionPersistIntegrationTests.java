@@ -29,7 +29,7 @@ import com.w3.taskscheduler.core.model.ExecutionStatus;
  * 这里再用时间阈值判断只会引入 flaky。
  * </p>
  */
-@SpringBootTest
+@SpringBootTest(classes = com.w3.taskscheduler.TaskSchedulerJobApplication.class)
 class JobExecutionPersistIntegrationTests {
 
     private static final Duration VISIBLE_TIMEOUT = Duration.ofSeconds(10);

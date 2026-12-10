@@ -93,7 +93,8 @@ class TaskConfigSourceTests {
     void autoWithDbReadFailureFallsBackToYaml() throws IOException {
         props.setTaskSource(TaskSource.AUTO);
         List<TaskDefinition> yamlDefs = List.of(def("yaml-task"));
-        init(yamlDefs, null, new DataAccessException("connection refused") { });
+        init(yamlDefs, null, new DataAccessException("connection refused") {
+        });
 
         List<TaskDefinition> result = source().loadStartupTasks();
 
@@ -107,11 +108,14 @@ class TaskConfigSourceTests {
     @Test
     void autoWithInvalidRowFailsFastWithoutYamlFallback() {
         props.setTaskSource(TaskSource.AUTO);
-        init(List.of(def("yaml-task")), null,
-                new IllegalArgumentException("任务行数据不合法 id=bad name=x：trigger 非法"));
+        init(
+                List.of(def("yaml-task")), null,
+                new IllegalArgumentException("任务行数据不合法 id=bad name=x：trigger 非法")
+        );
 
         IllegalArgumentException e = assertThrows(
-                IllegalArgumentException.class, () -> source().loadStartupTasks());
+                IllegalArgumentException.class, () -> source().loadStartupTasks()
+        );
 
         assertTrue(e.getMessage().contains("任务行数据不合法"), e.getMessage());
         assertEquals(1, db.calls);
@@ -160,6 +164,35 @@ class TaskConfigSourceTests {
         verifyNoInteractions(invoker);
     }
 
+    // ---------- 作为库被宿主引用：未配置 task-config-location 时没有可兜底的 YAML ----------
+
+    @Test
+    void autoWithEmptyTableAndNoYamlLocationStartsWithNoTasks() throws IOException {
+        props.setTaskSource(TaskSource.AUTO);
+        props.setTaskConfigLocation(null);
+        init(List.of(def("yaml-task")), List.of(), null);
+
+        List<TaskDefinition> result = source().loadStartupTasks();
+
+        assertTrue(result.isEmpty(), "未配置 YAML 位置时应以空任务列表启动，而不是让宿主启动失败");
+        assertEquals(1, db.calls);
+        assertEquals(0, yaml.calls, "没有可兜底的 YAML 时不应调用加载器");
+    }
+
+    @Test
+    void autoWithDbFailureAndNoYamlLocationStartsWithNoTasks() throws IOException {
+        props.setTaskSource(TaskSource.AUTO);
+        props.setTaskConfigLocation("  ");
+        init(List.of(def("yaml-task")), null, new DataAccessException("connection refused") {
+        });
+
+        List<TaskDefinition> result = source().loadStartupTasks();
+
+        assertTrue(result.isEmpty(), "读库失败且未配置 YAML 位置时应以空任务列表启动");
+        assertEquals(1, db.calls);
+        assertEquals(0, yaml.calls);
+    }
+
     // ---------- helpers ----------
 
     private TaskConfigSource source() {
@@ -181,7 +214,8 @@ class TaskConfigSourceTests {
         return new TaskDefinition(
                 taskId, taskId + "-name", true, "cron", "0/5 * * * * ?",
                 handler,
-                Duration.ofSeconds(60), 0, null, null, false, null, null, null);
+                Duration.ofSeconds(60), 0, null, null, false, null, null, null
+        );
     }
 
     /** 记录调用次数的 YAML 加载桩：绕过真实文件读取 */

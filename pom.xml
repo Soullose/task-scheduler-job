@@ -11,7 +11,7 @@
     </parent>
     <groupId>com.w3</groupId>
     <artifactId>task-scheduler</artifactId>
-    <version>0.0.2-SNAPSHOT</version>
+    <version>0.0.2+1-SNAPSHOT</version>
     <name>task-scheduler</name>
     <description>task-scheduler</description>
     <url>https://github.com/Soullose/task-scheduler-job</url>
@@ -50,6 +50,8 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc</artifactId>
+            <!-- 作为库被引用时不向宿主传递 Web 能力；宿主自行决定是否引入 -->
+            <optional>true</optional>
         </dependency>
 
         <dependency>
@@ -64,6 +66,13 @@
             <scope>test</scope>
         </dependency>
 
+        <!-- 仅测试用：自动配置验证（最小宿主应用）需要一个可用的内存数据库，不需要外部 PostgreSQL/MySQL -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
+
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
@@ -72,11 +81,14 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-jpa</artifactId>
+            <!-- 调度元数据持久化依赖 JPA：这是库的硬依赖，不标 optional -->
         </dependency>
 
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
+            <!-- 指标装配按 @ConditionalOnClass(MeterRegistry) 判定，宿主可不引入 -->
+            <optional>true</optional>
         </dependency>
 
         <dependency>
@@ -88,12 +100,15 @@
             <groupId>com.mysql</groupId>
             <artifactId>mysql-connector-j</artifactId>
             <scope>runtime</scope>
+            <!-- 驱动由宿主按自身数据库选型引入，库不传递 -->
+            <optional>true</optional>
         </dependency>
 
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
             <scope>runtime</scope>
+            <optional>true</optional>
         </dependency>
         <dependency>
             <groupId>com.github.f4b6a3</groupId>
@@ -104,50 +119,6 @@
 
     <build>
         <plugins>
-            <plugin>
-                <groupId>org.springframework.boot</groupId>
-                <artifactId>spring-boot-maven-plugin</artifactId>
-                <executions>
-                    <execution>
-                        <id>repackage</id>
-                        <goals>
-                            <goal>repackage</goal>
-                        </goals>
-                        <configuration>
-                            <classifier>exec</classifier>
-                        </configuration>
-                    </execution>
-                </executions>
-                <configuration>
-                    <excludes>
-                        <exclude>
-                            <groupId>org.projectlombok</groupId>
-                            <artifactId>lombok</artifactId>
-                        </exclude>
-                    </excludes>
-                </configuration>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-assembly-plugin</artifactId>
-                <executions>
-                    <execution>
-                        <id>make-dist</id>
-                        <phase>package</phase>
-                        <goals>
-                            <goal>single</goal>
-                        </goals>
-                        <configuration>
-                            <appendAssemblyId>false</appendAssemblyId>
-                            <finalName>scheduler</finalName>
-                            <outputDirectory>${project.basedir}</outputDirectory>
-                            <descriptors>
-                                <descriptor>${project.basedir}/src/assembly/dist.xml</descriptor>
-                            </descriptors>
-                        </configuration>
-                    </execution>
-                </executions>
-            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
@@ -206,5 +177,106 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!--
+          lib（默认）：产出可被宿主 Spring Boot 项目安全引用的库 jar。
+          裁剪掉会与宿主冲突的类路径根资源与启动类：
+            - application.yaml  ：会与宿主 application.yml/properties 抢占 spring.datasource 等配置
+            - logback-spring.xml：会抢占宿主日志配置
+            - scheduler/tasks.yaml：读库失败时会被静默兜底加载（含物理删除历史记录的示例任务）
+            - TaskSchedulerJobApplication：宿主扫描本包时会被当成 @Configuration 重复触发自动配置
+        -->
+        <profile>
+            <id>lib</id>
+            <activation>
+                <activeByDefault>true</activeByDefault>
+            </activation>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-jar-plugin</artifactId>
+                        <configuration>
+                            <!-- 必须强制重建：否则在 lib / app 两个 profile 之间切换时会复用上一次的 jar，
+                                 导致裁剪规则（或启动类）不生效 -->
+                            <forceCreation>true</forceCreation>
+                            <excludes>
+                                <exclude>application.yaml</exclude>
+                                <exclude>logback-spring.xml</exclude>
+                                <exclude>scheduler/tasks.yaml</exclude>
+                                <exclude>com/w3/taskscheduler/TaskSchedulerJobApplication.class</exclude>
+                            </excludes>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+
+        <!--
+          app：产出独立可执行应用（mvn package -Papp）。
+          保留原有行为：spring-boot 可执行包（classifier=exec）+ assembly 发布目录 scheduler/。
+        -->
+        <profile>
+            <id>app</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-jar-plugin</artifactId>
+                        <configuration>
+                            <!-- 必须强制重建：否则会复用上一次 lib profile 产出的、已排除启动类与
+                                 application.yaml 的 jar，导致 repackage 找不到 main class -->
+                            <forceCreation>true</forceCreation>
+                        </configuration>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.springframework.boot</groupId>
+                        <artifactId>spring-boot-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>repackage</id>
+                                <goals>
+                                    <goal>repackage</goal>
+                                </goals>
+                                <configuration>
+                                    <classifier>exec</classifier>
+                                </configuration>
+                            </execution>
+                        </executions>
+                        <configuration>
+                            <excludes>
+                                <exclude>
+                                    <groupId>org.projectlombok</groupId>
+                                    <artifactId>lombok</artifactId>
+                                </exclude>
+                            </excludes>
+                        </configuration>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-assembly-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>make-dist</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>single</goal>
+                                </goals>
+                                <configuration>
+                                    <appendAssemblyId>false</appendAssemblyId>
+                                    <finalName>scheduler</finalName>
+                                    <outputDirectory>${project.basedir}</outputDirectory>
+                                    <descriptors>
+                                        <descriptor>${project.basedir}/src/assembly/dist.xml</descriptor>
+                                    </descriptors>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 
 </project>
