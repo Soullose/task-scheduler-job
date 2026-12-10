@@ -2,7 +2,6 @@ package com.w3.taskscheduler.core.config;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.List;
 
 import org.springframework.boot.context.properties.bind.Bindable;
@@ -47,18 +46,16 @@ public class TaskConfigLoader {
         if (!resource.exists()) {
             throw new FileNotFoundException("文件不存在: " + taskConfigLocation);
         }
-        List<TaskDefinition> defs;
-        try (InputStream in = resource.getInputStream()) { // try-with-resources
-            List<PropertySource<?>> sources = new YamlPropertySourceLoader()
-                    .load("tasks", resource);
-            defs = new Binder(ConfigurationPropertySources.from(sources))
-                    .bind("tasks", Bindable.listOf(TaskDefinition.class))
-                    .orElseThrow(
-                            () -> new IllegalArgumentException(
-                                    "任务配置文件缺少 tasks 段或结构错误: " + taskConfigLocation
-                            )
-                    );
-        }
+        // List<TaskDefinition> defs;
+        List<PropertySource<?>> sources = new YamlPropertySourceLoader()
+                .load("tasks", resource);
+        List<TaskDefinition> defs = new Binder(ConfigurationPropertySources.from(sources))
+                .bind("tasks", Bindable.listOf(TaskDefinition.class))
+                .orElseThrow(
+                        () -> new IllegalArgumentException(
+                                "任务配置文件缺少 tasks 段或结构错误: " + taskConfigLocation
+                        )
+                );
         defs = defs.stream()
                 .map(d -> d.withTaskId(UuidCreator.getTimeOrderedEpoch().toString()))
                 .toList();
