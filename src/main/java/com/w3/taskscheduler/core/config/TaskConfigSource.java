@@ -15,15 +15,17 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * 启动任务源编排：按 {@code scheduler.task-source} 决定从哪里加载启动任务，并负责 YAML 兜底。
+ * 任务源编排：按 {@code scheduler.task-source} 决定从哪里加载任务，并区分启动与运行期 reload 的失败策略。
  * <ul>
  * <li>{@code YAML}：强制只读 YAML（{@code task-config-location}），跳过 DB；</li>
  * <li>{@code AUTO}（默认）：先读 {@code t_scheduler_job}（{@link DatabaseTaskConfigLoader}）——
  * <ul>
  * <li>读库成功且有行 → 以 DB 为准，忽略 YAML；但跳过 handler 在本应用不可解析的行
  * （多项目共库隔离，warn）；有行但全被跳过 ≠ 空表，不兜底 YAML；</li>
- * <li>表为空 / 读库层失败（{@link DataAccessException}，如连接或查询异常）→ 整份兜底读取 YAML；</li>
- * <li>读到数据但某行不合法（{@link IllegalArgumentException}）→ 快速失败抛给启动流程，不兜底、不静默跳过。</li>
+ * <li>表为空 → 整份兜底读取 YAML；</li>
+ * <li>启动时读库层失败（{@link DataAccessException}，如连接或查询异常）→ 整份兜底读取 YAML；</li>
+ * <li>运行期 reload 读库层失败 → 抛异常并保留当前任务快照，禁止兜底 YAML 或清空任务；</li>
+ * <li>读到数据但某行不合法（{@link IllegalArgumentException}）→ 快速失败，不兜底、不静默跳过。</li>
  * </ul>
  * </li>
  * </ul>
@@ -42,12 +44,31 @@ public class TaskConfigSource {
     private final TaskInvoker taskInvoker;
 
     /**
-     * 按任务源配置加载启动任务定义列表（可能为空）。
+     * 启动时加载任务定义列表（可能为空）。
      *
      * @throws IOException 兜底/强制读取 YAML 时文件缺失或解析失败
      * @throws IllegalArgumentException DB 行数据不合法（快速失败）
      */
     public List<TaskDefinition> loadStartupTasks() throws IOException {
+        return loadTasks(true);
+    }
+
+    /**
+     * 运行期 reload 加载任务定义列表（可能为空）。
+     * <p>
+     * AUTO 模式下 DB 读库失败时直接抛异常，由调用方保留当前任务快照；绝不兜底 YAML 或返回空列表。
+     * 表为空仍按启动策略兜底 YAML，便于任务表被清空后恢复配置文件中的定义。
+     * </p>
+     *
+     * @throws IOException 兜底/强制读取 YAML 时文件缺失或解析失败
+     * @throws IllegalArgumentException DB 行数据不合法（快速失败）
+     * @throws IllegalStateException AUTO 模式运行期读库失败
+     */
+    public List<TaskDefinition> loadReloadTasks() throws IOException {
+        return loadTasks(false);
+    }
+
+    private List<TaskDefinition> loadTasks(boolean startup) throws IOException {
         if (schedulerProperties.getTaskSource() == SchedulerProperties.TaskSource.YAML) {
             log.info("event=task.source source=yaml(forced) location={}", schedulerProperties.getTaskConfigLocation());
             return yamlLoader.load();
@@ -81,6 +102,10 @@ public class TaskConfigSource {
             log.info("event=task.source source=db tasks={}", usable.size());
             return usable;
         } catch (DataAccessException e) {
+            if (!startup) {
+                log.error("event=task.source db.read.failed.reload detail=保留当前任务快照，不加载 YAML", e);
+                throw new IllegalStateException("任务源读取失败，已保留当前任务快照", e);
+            }
             return fallbackToYaml("db.read.failed（读库失败: " + e + "）");
         }
     }
@@ -97,7 +122,7 @@ public class TaskConfigSource {
         String location = schedulerProperties.getTaskConfigLocation();
         if (location == null || location.isBlank()) {
             log.warn(
-                    "event=task.source yaml.fallback.skipped reason={} detail=未配置 scheduler.task-config-location，以空任务列表启动",
+                    "event=task.source yaml.fallback.skipped reason={} detail=未配置 scheduler.task-config-location，以空任务列表继续",
                     reason
             );
             return List.of();

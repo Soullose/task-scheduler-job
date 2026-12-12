@@ -5,7 +5,7 @@ public interface SchedulerService {
 
     void stop(); // 幂等，优雅停机
 
-    void reload(); // 按任务源重读（auto: DB，空表/读库失败兜底 YAML；yaml: 强制 YAML），diff 增量生效，无变化零改动
+    void reload(); // 按任务源重读（auto: DB，空表兜底 YAML；读库失败抛异常并保留原快照；yaml: 强制 YAML），diff 增量生效，无变化零改动
 
     /** 内存态注销（不写库）：取消未来触发 + 从注册中心与内存快照中彻底移除，之后不可再被 triggerTask 触发 */
     void unregisterTask(String taskId);

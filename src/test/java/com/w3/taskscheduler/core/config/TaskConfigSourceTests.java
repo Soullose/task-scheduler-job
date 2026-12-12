@@ -106,6 +106,50 @@ class TaskConfigSourceTests {
     // ---------- auto 模式：行数据不合法 → 快速失败，不兜底 ----------
 
     @Test
+    void reloadWithDbReadFailureThrowsWithoutYamlFallback() {
+        props.setTaskSource(TaskSource.AUTO);
+        init(List.of(def("yaml-task")), null, new DataAccessException("connection refused") {
+        });
+
+        IllegalStateException e = assertThrows(
+                IllegalStateException.class, () -> source().loadReloadTasks()
+        );
+
+        assertTrue(e.getMessage().contains("保留当前任务快照"), e.getMessage());
+        assertTrue(e.getCause() instanceof DataAccessException, "应保留原始读库异常供日志排查");
+        assertEquals(1, db.calls);
+        assertEquals(0, yaml.calls, "运行期读库失败不得兜底 YAML");
+    }
+
+    @Test
+    void reloadWithEmptyTableStillFallsBackToYaml() throws IOException {
+        props.setTaskSource(TaskSource.AUTO);
+        List<TaskDefinition> yamlDefs = List.of(def("yaml-task"));
+        init(yamlDefs, List.of(), null);
+
+        List<TaskDefinition> result = source().loadReloadTasks();
+
+        assertSame(yamlDefs, result, "reload 时任务表为空仍按既有策略兜底 YAML");
+        assertEquals(1, db.calls);
+        assertEquals(1, yaml.calls);
+    }
+
+    @Test
+    void forcedYamlReloadSkipsDb() throws IOException {
+        props.setTaskSource(TaskSource.YAML);
+        List<TaskDefinition> yamlDefs = List.of(def("yaml-task"));
+        init(yamlDefs, List.of(def("db-task")), null);
+
+        List<TaskDefinition> result = source().loadReloadTasks();
+
+        assertSame(yamlDefs, result, "yaml 强制模式的 reload 应直接读取 YAML");
+        assertEquals(0, db.calls);
+        assertEquals(1, yaml.calls);
+    }
+
+    // ---------- auto 模式：行数据不合法 → 快速失败，不兜底 ----------
+
+    @Test
     void autoWithInvalidRowFailsFastWithoutYamlFallback() {
         props.setTaskSource(TaskSource.AUTO);
         init(

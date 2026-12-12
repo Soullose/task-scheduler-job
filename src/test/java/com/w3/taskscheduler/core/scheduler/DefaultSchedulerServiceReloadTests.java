@@ -82,10 +82,13 @@ class DefaultSchedulerServiceReloadTests {
 
     @Test
     void reloadAppliesAddRemoveUpdateEnable() {
-        source.setTarget(List.of(
-                cronDef("a", true, "0 0 0 1 1 ?"),
-                cronDef("b", true, "0 0 0 1 1 ?"),
-                cronDef("c", false, "0 0 0 1 1 ?"))); // 未启用，不应注册
+        source.setTarget(
+                List.of(
+                        cronDef("a", true, "0 0 0 1 1 ?"),
+                        cronDef("b", true, "0 0 0 1 1 ?"),
+                        cronDef("c", false, "0 0 0 1 1 ?")
+                )
+        ); // 未启用，不应注册
         service.start();
         assertEquals(2, registry.registerCalls);
         assertTrue(registry.isRegistered("a"));
@@ -93,10 +96,13 @@ class DefaultSchedulerServiceReloadTests {
         assertFalse(registry.isRegistered("c"));
 
         // b 消失；a 改了 cron（重注册）；c 改为启用（注册）；新增 d
-        source.setTarget(List.of(
-                cronDef("a", true, "0 0 0 2 1 ?"),
-                cronDef("c", true, "0 0 0 1 1 ?"),
-                cronDef("d", true, "0 0 0 1 1 ?")));
+        source.setTarget(
+                List.of(
+                        cronDef("a", true, "0 0 0 2 1 ?"),
+                        cronDef("c", true, "0 0 0 1 1 ?"),
+                        cronDef("d", true, "0 0 0 1 1 ?")
+                )
+        );
 
         service.reload();
 
@@ -120,7 +126,8 @@ class DefaultSchedulerServiceReloadTests {
 
         TaskDefinition renamed = new TaskDefinition(
                 "e", "新名字", true, "cron", "0 0 0 1 1 ?", "com.w3.taskscheduler.jobs.handler.TestHandler",
-                Duration.ofSeconds(60), 0, null, null, true /*runOnStartup 变化*/, null, null, null);
+                Duration.ofSeconds(60), 0, null, null, true /* runOnStartup 变化 */, null, null, null
+        );
         source.setTarget(List.of(renamed));
 
         service.reload();
@@ -145,6 +152,29 @@ class DefaultSchedulerServiceReloadTests {
         assertFalse(registry.isRegistered("b"));
     }
 
+    @Test
+    void reloadSourceFailureKeepsSnapshotAndRegistrations() {
+        source.setTarget(
+                List.of(
+                        cronDef("a", true, "0 0 0 1 1 ?"),
+                        cronDef("b", false, "0 0 0 1 1 ?")
+                )
+        );
+        service.start();
+        int registeredBefore = registry.registerCalls;
+        int unregisterBefore = registry.unregisterCalls;
+
+        source.setFailure(new IllegalStateException("任务源读取失败，已保留当前任务快照"));
+
+        assertThrows(IllegalStateException.class, service::reload);
+
+        assertEquals(registeredBefore, registry.registerCalls, "reload 失败不应新增注册");
+        assertEquals(unregisterBefore, registry.unregisterCalls, "reload 失败不应注销任务");
+        assertTrue(registry.isRegistered("a"), "已注册任务应继续保持注册");
+        assertDoesNotThrow(() -> service.triggerTask("a"), "内存快照中的任务应仍可手动触发");
+        assertDoesNotThrow(() -> service.triggerTask("b"), "禁用任务定义也应保留在快照中");
+    }
+
     // ---------- 内存定义快照不残留：整体替换而不是只 put ----------
 
     @Test
@@ -158,8 +188,10 @@ class DefaultSchedulerServiceReloadTests {
         source.setTarget(List.of(cronDef("gen-2-a", true, "0 0 0 1 1 ?")));
         service.start();
 
-        assertThrows(IllegalArgumentException.class, () -> service.triggerTask("gen-1-a"),
-                "重启后上一轮的定义必须被整体替换掉，不能留在内存快照里（否则还能被手动触发）");
+        assertThrows(
+                IllegalArgumentException.class, () -> service.triggerTask("gen-1-a"),
+                "重启后上一轮的定义必须被整体替换掉，不能留在内存快照里（否则还能被手动触发）"
+        );
         assertDoesNotThrow(() -> service.triggerTask("gen-2-a"), "新一轮的定义应可正常手动触发");
     }
 
@@ -172,8 +204,10 @@ class DefaultSchedulerServiceReloadTests {
         service.unregisterTask("a");
 
         assertFalse(registry.isRegistered("a"), "注销后不应再注册");
-        assertThrows(IllegalArgumentException.class, () -> service.triggerTask("a"),
-                "注销后定义应从内存快照移除，不能再被手动触发");
+        assertThrows(
+                IllegalArgumentException.class, () -> service.triggerTask("a"),
+                "注销后定义应从内存快照移除，不能再被手动触发"
+        );
     }
 
     @Test
@@ -184,8 +218,10 @@ class DefaultSchedulerServiceReloadTests {
         source.setTarget(List.of());
         service.reload();
 
-        assertThrows(IllegalArgumentException.class, () -> service.triggerTask("a"),
-                "源里已消失的任务不应残留在内存快照中");
+        assertThrows(
+                IllegalArgumentException.class, () -> service.triggerTask("a"),
+                "源里已消失的任务不应残留在内存快照中"
+        );
     }
 
     // ---------- helpers ----------
@@ -193,12 +229,14 @@ class DefaultSchedulerServiceReloadTests {
     private static TaskDefinition cronDef(String taskId, boolean enabled, String cron) {
         return new TaskDefinition(
                 taskId, "task-" + taskId, enabled, "cron", cron, "com.w3.taskscheduler.jobs.handler.TestHandler",
-                Duration.ofSeconds(60), 0, null, null, false, null, null, null);
+                Duration.ofSeconds(60), 0, null, null, false, null, null, null
+        );
     }
 
     /** 任务源桩：可切换返回值模拟 DB/YAML 源变化 */
     private static class StubSource extends TaskConfigSource {
         private List<TaskDefinition> target = List.of();
+        private RuntimeException failure;
 
         StubSource() {
             super(null, null, null, null);
@@ -208,8 +246,24 @@ class DefaultSchedulerServiceReloadTests {
             this.target = target;
         }
 
+        void setFailure(RuntimeException failure) {
+            this.failure = failure;
+        }
+
         @Override
         public List<TaskDefinition> loadStartupTasks() throws IOException {
+            return load();
+        }
+
+        @Override
+        public List<TaskDefinition> loadReloadTasks() throws IOException {
+            return load();
+        }
+
+        private List<TaskDefinition> load() throws IOException {
+            if (failure != null) {
+                throw failure;
+            }
             return target;
         }
     }

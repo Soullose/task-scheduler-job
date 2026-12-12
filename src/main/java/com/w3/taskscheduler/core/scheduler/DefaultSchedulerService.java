@@ -20,21 +20,21 @@ import com.w3.taskscheduler.core.model.TaskDefinition;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-@Slf4j
-@Service
-@RequiredArgsConstructor
 /**
  * 调度服务默认实现：
  * <ul>
  * <li>启动与 {@code reload()} 均经 {@link TaskConfigSource} 加载任务定义：auto 模式优先从 t_scheduler_job
- *     读取（表为空/读库失败自动兜底 YAML），yaml 模式强制读 YAML，并把 enabled 的任务按 trigger
- *     注册到 {@link TaskRegistry}；</li>
+ * 读取，yaml 模式强制读 YAML，并把 enabled 的任务按 trigger 注册到 {@link TaskRegistry}；
+ * 启动时读库失败允许兜底 YAML，运行期 reload 读库失败则抛异常并保留当前快照；</li>
  * <li>{@code reload()} 以全量快照 diff 增量生效：DB 未变则零改动，新增注册、消失注销、调度字段变化
- *     注销重注册（仅内存态的服务层 enable/disable/trigger/unregister 不写库；持久化增删改/启停
- *     由 admin REST 路径写 DB 后触发 reload）；</li>
+ * 注销重注册（仅内存态的服务层 enable/disable/trigger/unregister 不写库；持久化增删改/启停
+ * 由 admin REST 路径写 DB 后触发 reload）；</li>
  * <li>真正的任务执行统一委托给 {@link TaskExecutorWrapper}（虚拟线程 + 并发闸门 + 执行记录）。</li>
  * </ul>
  */
+@Slf4j
+@Service
+@RequiredArgsConstructor
 public class DefaultSchedulerService implements SchedulerService {
     /** 启动任务源：auto(DB 优先 + YAML 兜底) / yaml(强制)，读取并校验返回 {@link TaskDefinition} 列表 */
     private final TaskConfigSource taskSource;
@@ -78,7 +78,10 @@ public class DefaultSchedulerService implements SchedulerService {
             taskDefinitions.stream()
                     .filter(def -> def.enabled() && def.runOnStartup())
                     .forEach(d -> {
-                        log.info("event=startup.run taskId={} name={} trigger={} (run-on-startup)", d.taskId(), d.name(), d.trigger());
+                        log.info(
+                                "event=startup.run taskId={} name={} trigger={} (run-on-startup)", d.taskId(), d.name(),
+                                d.trigger()
+                        );
                         executorWrapper.submit(d);
                     });
 
@@ -102,20 +105,21 @@ public class DefaultSchedulerService implements SchedulerService {
     }
 
     /**
-     * 重读任务源（auto：t_scheduler_job，空表/读库失败兜底 YAML；yaml：强制 YAML），
+     * 重读任务源（auto：t_scheduler_job，空表兜底 YAML；yaml：强制 YAML），
      * 与当前调度做全量快照 diff 后增量生效：
      * <ul>
      * <li>源没有变化 → 调度器零改动（no-op，不会盲目全量注销重注册）；</li>
      * <li>enabled 新增 → 注册；消失 → 注销；调度相关字段变化 → 注销后重注册（按最新定义）；</li>
      * <li>{@code run_on_startup} 只在进程启动时补跑：reload 不补跑，且仅它（或 name）变化不触发重注册；</li>
-     * <li>源数据不合法 / 读源失败（非兜底场景）→ 抛异常快速失败，内存快照与注册中心保持原状，不部分生效。</li>
+     * <li>源数据不合法 / 读源失败 → 抛异常快速失败，内存快照与注册中心保持原状，不部分生效；
+     * auto 模式运行期读库失败不兜底 YAML，避免瞬断导致任务被清空或顶替。</li>
      * </ul>
      */
     @Override
     public synchronized void reload() {
         checkStarted();
         try {
-            List<TaskDefinition> target = taskSource.loadStartupTasks();
+            List<TaskDefinition> target = taskSource.loadReloadTasks();
             applySnapshot(target);
         } catch (IOException e) {
             throw new RuntimeException(e);
@@ -145,7 +149,10 @@ public class DefaultSchedulerService implements SchedulerService {
                 registry.unregister(taskId);
                 executorWrapper.forgetGate(taskId);
             } else if (!sameScheduling(old, next)) {
-                log.info("event=reload.update taskId={} name={} trigger={} (re-register)", taskId, next.name(), next.trigger());
+                log.info(
+                        "event=reload.update taskId={} name={} trigger={} (re-register)", taskId, next.name(),
+                        next.trigger()
+                );
                 registry.unregister(taskId);
                 registry.register(next, zoneId);
             }
