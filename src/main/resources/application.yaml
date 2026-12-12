@@ -6,20 +6,12 @@ spring:
     ansi:
       enabled: always
 
-  # datasource:
-  #   type: com.zaxxer.hikari.HikariDataSource
-  #   url: jdbc:postgresql://127.0.0.1:5432/open
-  #   username: postgres
-  #   password: 123456789
-  #   driver-class-name: org.postgresql.Driver
-  #   hikari:
-  #     minimum-idle: 5
-  #     maximum-pool-size: 10
   datasource:
     type: com.zaxxer.hikari.HikariDataSource
-    url: ${DB_URL:jdbc:postgresql://118.178.89.112:54132/IGIX_8Y?options=-c%20timezone=Asia/Shanghai}
-    username: ${DB_USERNAME:admin}
-    password: ${DB_PASSWORD:Jzsoft724@}
+    # 数据库连接凭据统一由环境变量注入，仓库中不得保存真实地址/账号/密码
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
     driver-class-name: ${DB_DRIVER:org.postgresql.Driver}
     hikari:
       minimum-idle: 5
