@@ -15,6 +15,7 @@ public class TestHandler implements ScheduledTaskHandler {
     public void execute(TaskContext ctx) throws Exception {
         // log.info("ctx:{}", ctx);
         log.info("TestHandler");
+        throw new Exception("test");
     }
 
 }

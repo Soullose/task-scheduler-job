@@ -83,7 +83,7 @@ class TaskExecutorWrapperRetryDelayTests {
 
     @Test
     void retriesImmediatelyWhenDelayMissingZeroOrNegative() throws Exception {
-        for (Duration delay : new Duration[] { null, Duration.ZERO, Duration.ofMillis(-5) }) {
+        for (Duration delay : new Duration[] {null, Duration.ZERO, Duration.ofMillis(-5)}) {
             records.clear();
             AtomicInteger calls = new AtomicInteger();
             List<Long> nanos = new CopyOnWriteArrayList<>();
@@ -119,7 +119,23 @@ class TaskExecutorWrapperRetryDelayTests {
         assertTrue(waitUntil(() -> hasStatus(ExecutionStatus.FAILED), 3000));
         long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
         assertEquals(1, calls.get(), "没有剩余重试时不应再执行");
+        assertEquals(1, recordOf(ExecutionStatus.FAILED).attempts(), "FAILED 记录应写入真实尝试次数");
         assertTrue(elapsedMs < 1000, "最后一次失败后不应再等待 retry-delay，实际 " + elapsedMs + "ms");
+    }
+
+    @Test
+    void exhaustedRetriesRecordRealAttemptCount() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        doAnswer(inv -> {
+            calls.incrementAndGet();
+            throw new IllegalStateException("boom");
+        }).when(invoker).invoke(any(TaskDefinition.class), any());
+
+        wrapper.submit(def("exhausted", Duration.ofSeconds(5), 2, null));
+        assertTrue(waitUntil(() -> hasStatus(ExecutionStatus.FAILED), 3000));
+
+        assertEquals(3, calls.get(), "maxRetries=2 应共尝试 3 次");
+        assertEquals(3, recordOf(ExecutionStatus.FAILED).attempts(), "FAILED 记录应写入真实尝试次数");
     }
 
     @Test
@@ -134,6 +150,7 @@ class TaskExecutorWrapperRetryDelayTests {
         wrapper.submit(def);
         assertTrue(waitUntil(() -> hasStatus(ExecutionStatus.TIMEOUT), 3000));
         assertEquals(1, calls.get(), "超时应打断重试等待，不再开始下一次尝试");
+        assertEquals(1, recordOf(ExecutionStatus.TIMEOUT).attempts(), "TIMEOUT 记录应写入截至超时的真实尝试次数");
 
         assertTrue(waitUntil(() -> {
             if (calls.get() < 2) {
@@ -145,6 +162,10 @@ class TaskExecutorWrapperRetryDelayTests {
 
     private boolean hasStatus(ExecutionStatus status) {
         return records.stream().anyMatch(r -> r.status() == status);
+    }
+
+    private ExecutionRecord recordOf(ExecutionStatus status) {
+        return records.stream().filter(r -> r.status() == status).findFirst().orElseThrow();
     }
 
     private static boolean waitUntil(BooleanSupplier condition, long timeoutMs) throws InterruptedException {
@@ -162,6 +183,7 @@ class TaskExecutorWrapperRetryDelayTests {
         return new TaskDefinition(
                 taskId, "task-" + taskId, true, "cron", "0 0 0 1 1 ?",
                 "com.w3.taskscheduler.jobs.handler.TestHandler",
-                timeout, maxRetries, retryDelay, false, false, null, null, Map.of());
+                timeout, maxRetries, retryDelay, false, false, null, null, Map.of()
+        );
     }
 }

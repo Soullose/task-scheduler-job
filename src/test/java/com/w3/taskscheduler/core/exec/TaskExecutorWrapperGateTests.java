@@ -35,10 +35,12 @@ import com.w3.taskscheduler.core.model.TaskDefinition;
 /**
  * {@link TaskExecutorWrapper} 并发闸门生命周期测试。
  *
- * <p>核心不变量：{@code allowConcurrent=false} 的任务，同一时刻最多只有一份执行在跑——
+ * <p>
+ * 核心不变量：{@code allowConcurrent=false} 的任务，同一时刻最多只有一份执行在跑——
  * 包括「已按 timeout 记了 TIMEOUT、但业务不响应中断仍在后台收尾」的那一份。
  * 旧实现会在超时点归还闸门，导致慢任务被反复触发、每份都占着一份完整对象图（内存成倍堆积），
- * 本用例钉住修复后的语义。</p>
+ * 本用例钉住修复后的语义。
+ * </p>
  */
 class TaskExecutorWrapperGateTests {
 
@@ -189,7 +191,8 @@ class TaskExecutorWrapperGateTests {
     @Test
     void rejectedSubmissionReleasesPermit() throws Exception {
         ExecutorService rejectAfterFirst = new RejectAfterFirst(
-                Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("reject-vt-", 0).factory()));
+                Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("reject-vt-", 0).factory())
+        );
         try {
             TaskExecutorWrapper rejectingWrapper = new TaskExecutorWrapper(rejectAfterFirst, invoker, history);
             doAnswer(inv -> null).when(invoker).invoke(any(TaskDefinition.class), any());
@@ -198,8 +201,11 @@ class TaskExecutorWrapperGateTests {
             rejectingWrapper.submit(def); // 外层派发成功，内层提交被拒 → 归还许可并记 FAILED
 
             assertTrue(waitUntil(() -> hasStatus(ExecutionStatus.FAILED), 3000), "被拒提交应记录 FAILED");
-            assertTrue(waitUntil(() -> permits(rejectingWrapper, def.taskId()) == 1, 3000),
-                    "提交被拒时业务从未开始，许可必须归还，否则任务会永久 SKIPPED");
+            assertEquals(0, recordOf(ExecutionStatus.FAILED).attempts(), "业务未开始，attempts 应为 0");
+            assertTrue(
+                    waitUntil(() -> permits(rejectingWrapper, def.taskId()) == 1, 3000),
+                    "提交被拒时业务从未开始，许可必须归还，否则任务会永久 SKIPPED"
+            );
         } finally {
             rejectAfterFirst.shutdownNow();
         }
@@ -209,6 +215,10 @@ class TaskExecutorWrapperGateTests {
 
     private boolean hasStatus(ExecutionStatus status) {
         return records.stream().anyMatch(r -> r.status() == status);
+    }
+
+    private ExecutionRecord recordOf(ExecutionStatus status) {
+        return records.stream().filter(r -> r.status() == status).findFirst().orElseThrow();
     }
 
     private static boolean waitUntil(BooleanSupplier condition, long timeoutMs) throws InterruptedException {
@@ -251,7 +261,8 @@ class TaskExecutorWrapperGateTests {
         return new TaskDefinition(
                 taskId, "task-" + taskId, true, "cron", "0 0 0 1 1 ?",
                 "com.w3.taskscheduler.jobs.handler.TestHandler",
-                timeout, 0, null, allowConcurrent, false, null, null, Map.of());
+                timeout, 0, null, allowConcurrent, false, null, null, Map.of()
+        );
     }
 
     /** 第一次提交放行（真实虚拟线程执行），之后的提交一律拒绝，用于模拟停机时执行器已关闭 */

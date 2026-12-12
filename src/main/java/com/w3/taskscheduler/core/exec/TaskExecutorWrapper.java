@@ -106,7 +106,7 @@ public class TaskExecutorWrapper {
                 : gates.computeIfAbsent(def.taskId(), k -> new Semaphore(1));
         // 闸门被占用 → 上一轮尚未真正结束（可能是超时后仍在后台运行的那一轮），跳过本次触发（不排队）
         if (gate != null && !gate.tryAcquire()) {
-            history.add(ExecutionRecord.start(def).fail(ExecutionStatus.SKIPPED, "任务还在执行中....."));
+            history.add(ExecutionRecord.skipped(def, "任务还在执行中....."));
             return;
         }
         // 刻意不在这里 finally 归还闸门：许可的归还只由两条确定路径负责（提交被拒 / 业务真正结束），
@@ -130,7 +130,7 @@ public class TaskExecutorWrapper {
         ExecutionRecord.Builder rec = ExecutionRecord.start(def);
 
         AtomicBoolean terminal = new AtomicBoolean(false); // 本次触发的终态写锁：谁先抢到谁写
-        AtomicInteger attemptCounter = new AtomicInteger(); // 真实尝试次数，超时/失败时也能拿到
+        AtomicInteger attemptCounter = new AtomicInteger(); // 业务线程每轮尝试时同步，供超时/中断路径读取
         AtomicBoolean started = new AtomicBoolean(false); // 业务是否已在虚拟线程中真正开始
         AtomicBoolean timedOut = new AtomicBoolean(false); // 是否已按超时放弃等待
         AtomicBoolean permitReleased = new AtomicBoolean(gate == null); // 闸门许可是否已归还（幂等释放的 CAS 位）
@@ -140,10 +140,10 @@ public class TaskExecutorWrapper {
             if (timedOut.get()) {
                 // 已在超时窗口里被放弃：不再执行业务，直接结束并归还闸门
                 releaseGate(gate, permitReleased);
-                return Outcome.interrupted();
+                return Outcome.interrupted(0);
             }
             try {
-                return runWithRetry(def, rec);
+                return runWithRetry(def, rec, attemptCounter);
             } finally {
                 // 关键：闸门在业务真正结束时才归还，超时提前返回不会走到这里
                 releaseGate(gate, permitReleased);
@@ -155,7 +155,7 @@ public class TaskExecutorWrapper {
             // 执行器已关闭/拒绝（RejectedExecutionException）：业务不会开始，立即归还闸门并记录失败
             releaseGate(gate, permitReleased);
             recordOnce(
-                    rec, terminal, attemptCounter, ExecutionStatus.FAILED,
+                    rec, terminal, ExecutionStatus.FAILED,
                     "任务提交被拒绝：" + e.getMessage(), attemptCounter.get()
             );
             return;
@@ -171,17 +171,14 @@ public class TaskExecutorWrapper {
             }
             Outcome outcome = future.get(timeout.toMillis(), TimeUnit.MILLISECONDS); // 等待执行完成；超过 timeout 抛
                                                                                      // TimeoutException
-            int attempt = outcome.status() == ExecutionStatus.SUCCESS
-                    ? outcome.attempts()
-                    : attemptCounter.get();
-            recordOnce(rec, terminal, attemptCounter, outcome.status(), outcome.message(), attempt);
+            recordOnce(rec, terminal, outcome.status(), outcome.message(), outcome.attempts());
         } catch (TimeoutException e) {
             // 先置超时标记再取消：保证业务线程要么完整跑完（自己归还闸门），
             // 要么在开始前就放弃（由本方法归还闸门），两条路径都不会重复归还
             timedOut.set(true);
             future.cancel(true); // 发出中断信号；业务不响应中断时会继续在后台运行
             recordOnce(
-                    rec, terminal, attemptCounter, ExecutionStatus.TIMEOUT,
+                    rec, terminal, ExecutionStatus.TIMEOUT,
                     "任务超时：" + e.getMessage(), attemptCounter.get()
             );
             if (!started.get()) {
@@ -202,7 +199,7 @@ public class TaskExecutorWrapper {
             // 被超时取消时，TIMEOUT 记录已由取消方写入，这里不要再补
             if (!future.isCancelled()) {
                 recordOnce(
-                        rec, terminal, attemptCounter, ExecutionStatus.INTERRUPTED,
+                        rec, terminal, ExecutionStatus.INTERRUPTED,
                         "任务被中断", attemptCounter.get()
                 );
             }
@@ -211,7 +208,7 @@ public class TaskExecutorWrapper {
         } catch (Exception e) {
             // 任何未预期异常（如 timeout 为 null 的 NPE）统一记为 FAILED
             recordOnce(
-                    rec, terminal, attemptCounter, ExecutionStatus.FAILED,
+                    rec, terminal, ExecutionStatus.FAILED,
                     "任务异常：" + e.getMessage(), attemptCounter.get()
             );
         }
@@ -227,22 +224,24 @@ public class TaskExecutorWrapper {
     /**
      * 带顺序重试的实际业务执行（运行在虚拟线程中）：
      * <ol>
-     * <li>每轮循环 attempt 自增，调用 {@link TaskInvoker#invoke} 执行 handler；</li>
+     * <li>每轮循环 attempt 自增并同步到 {@code attemptCounter}，调用 {@link TaskInvoker#invoke} 执行 handler；</li>
      * <li>成功 → 记录 SUCCESS（写入真实尝试次数）；</li>
      * <li>被中断 → 记录 INTERRUPTED 并结束；</li>
      * <li>其他 Throwable → 未超过 maxRetries 则按 {@code retryDelay} 等待后继续下一轮，超过则记录 FAILED 放弃。</li>
      * </ol>
      * 重试等待算在同一次触发的 {@code timeout} 里：超时取消或停机会打断 {@code Thread.sleep}，
-     * 此时放弃剩余重试。失败记录中的 attempts 仍取自 Builder
-     * （未调用 noteAttempt 时恒为 0），与成功记录的真实尝试次数口径不一致。
+     * 此时放弃剩余重试。所有终态的 attempts 均为「已开始的尝试次数（含正在执行的那一次）」；
+     * 业务未开始就被取消/拒绝时为 0。
      *
      * @param def 任务定义
      * @param rec 当前触发对应的执行记录构建器
+     * @param attemptCounter 共享尝试计数器，供等待线程在超时/中断路径读取
      */
-    private Outcome runWithRetry(TaskDefinition def, ExecutionRecord.Builder rec) {
+    private Outcome runWithRetry(TaskDefinition def, ExecutionRecord.Builder rec, AtomicInteger attemptCounter) {
         int attempt = 0;
         while (true) {
             attempt++;
+            attemptCounter.set(attempt);
 
             try {
                 taskInvoker.invoke(
@@ -251,28 +250,28 @@ public class TaskExecutorWrapper {
                 return Outcome.success(attempt);
             } catch (InterruptedException ie) {
                 Thread.currentThread().interrupt();
-                return Outcome.interrupted(); // 不写库！这个线程已被中断，不能再碰数据库
+                return Outcome.interrupted(attempt); // 不写库！这个线程已被中断，不能再碰数据库
             } catch (Throwable t) {
                 // 已被取消（超时 future.cancel(true) / 停机 shutdownNow）→ 中断状态下的重试没有意义：
                 // 虚拟线程被中断后 socket 已被 JDK 关闭，后续请求只会继续抛 "Closed by interrupt"，
                 // 既浪费重试次数，也会把「取消」误记成业务失败。
                 if (Thread.currentThread().isInterrupted()) {
                     log.warn("任务[{}] 执行线程已被中断（任务超时或停机），放弃剩余重试", def.name());
-                    return Outcome.interrupted();
+                    return Outcome.interrupted(attempt);
                 }
                 if (attempt > def.maxRetries()) {
                     log.error(
                             "任务[{}] 重试 {} 次后仍失败，放弃（不影响调度器与其他任务）",
                             def.name(), attempt, t
                     );
-                    return Outcome.failed(t.getMessage());
+                    return Outcome.failed(attempt, t.getMessage());
                 }
                 try {
                     awaitRetryDelay(def, attempt, t);
                 } catch (InterruptedException ie) {
                     Thread.currentThread().interrupt();
                     log.warn("任务[{}] 重试等待被中断，放弃剩余重试", def.name());
-                    return Outcome.interrupted();
+                    return Outcome.interrupted(attempt);
                 }
             }
         }
@@ -287,13 +286,12 @@ public class TaskExecutorWrapper {
         if (delay == null || delay.isZero() || delay.isNegative()) {
             return;
         }
-        log.warn("任务[{}] 第 {} 次执行失败，{} 后重试：{}", def.taskId(), attempt, delay, cause.toString());
+        log.warn("任务[{}] 第 {} 次执行失败，{} 后重试：{}", def.name(), attempt, delay, cause.toString());
         Thread.sleep(delay);
     }
 
     private void recordOnce(ExecutionRecord.Builder rec, AtomicBoolean terminal,
-            AtomicInteger attemptCounter, ExecutionStatus status,
-            String msg, int attempt) {
+            ExecutionStatus status, String msg, int attempt) {
         if (!terminal.compareAndSet(false, true)) {
             log.warn("本次触发已有终态记录，丢弃重复记录 status={}", status); // 双写保护
             return;
