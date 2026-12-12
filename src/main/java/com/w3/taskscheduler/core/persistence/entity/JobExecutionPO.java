@@ -16,12 +16,18 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import lombok.Data;
 
 @Data
 @Entity
-@Table(name = "t_job_execution", comment = "任务执行纪录表")
+@Table(
+        name = "t_job_execution", indexes = {
+                @Index(name = "idx_execution_status", columnList = "execution_status"),
+                @Index(name = "idx_end_at", columnList = "end_at")
+        }, comment = "任务执行纪录表"
+)
 public class JobExecutionPO {
 
     @Id
