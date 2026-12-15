@@ -45,6 +45,7 @@
         <java.version>25</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+        <jmh.version>1.37</jmh.version>
     </properties>
     <dependencies>
         <dependency>
@@ -70,6 +71,20 @@
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- 仅测试/基准用：JMH 微基准骨架（src/test/java/com/w3/taskscheduler/benchmark），不进入发布的库 jar -->
+        <dependency>
+            <groupId>org.openjdk.jmh</groupId>
+            <artifactId>jmh-core</artifactId>
+            <version>${jmh.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.openjdk.jmh</groupId>
+            <artifactId>jmh-generator-annprocess</artifactId>
+            <version>${jmh.version}</version>
             <scope>test</scope>
         </dependency>
 
@@ -157,6 +172,11 @@
                                 <path>
                                     <groupId>org.projectlombok</groupId>
                                     <artifactId>lombok</artifactId>
+                                </path>
+                                <path>
+                                    <groupId>org.openjdk.jmh</groupId>
+                                    <artifactId>jmh-generator-annprocess</artifactId>
+                                    <version>${jmh.version}</version>
                                 </path>
                             </annotationProcessorPaths>
                         </configuration>
@@ -273,6 +293,41 @@
                                 </configuration>
                             </execution>
                         </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+
+        <!--
+          perf：运行 JMH 微基准（基准类位于 src/test/java/com/w3/taskscheduler/benchmark，*Benchmark 不会被 surefire 当成测试）。
+          用法：
+            mvn -Pperf test-compile exec:exec                                   # 跑全部基准（默认 jmh.args=.*）
+            mvn -Pperf test-compile exec:exec -Djmh.args="TaskInvokerBenchmark -prof gc"
+          结果可加 "-rf json -rff target/jmh-result.json" 产出 JSON 供基线对比。
+        -->
+        <profile>
+            <id>perf</id>
+            <properties>
+                <jmh.args>.*</jmh.args>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <version>3.5.0</version>
+                        <configuration>
+                            <executable>java</executable>
+                            <classpathScope>test</classpathScope>
+                            <arguments>
+                                <argument>-Xms1g</argument>
+                                <argument>-Xmx1g</argument>
+                                <argument>-Djmh.args=${jmh.args}</argument>
+                                <argument>-cp</argument>
+                                <classpath/>
+                                <argument>com.w3.taskscheduler.benchmark.JmhRunner</argument>
+                            </arguments>
+                        </configuration>
                     </plugin>
                 </plugins>
             </build>

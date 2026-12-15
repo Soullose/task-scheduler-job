@@ -60,6 +60,23 @@ mvnw.cmd test
 mvnw.cmd test "-Dtest=!TaskSchedulerJobApplicationTests,!JobExecutionPersistIntegrationTests" "-DfailIfNoSpecifiedTests=false"
 ```
 
+### 运行 JMH 微基准（可选）
+
+基准类位于 `src/test/java/com/w3/taskscheduler/benchmark/`（`*Benchmark` 命名不会被 surefire 当测试执行），通过 `perf` profile 运行：
+
+```bash
+# 跑全部基准（默认 jmh.args=.*）
+mvnw.cmd -Pperf clean test-compile exec:exec
+
+# 只跑某个基准并开启 GC 分配分析（-prof gc 可查看 B/op 分配量）
+mvnw.cmd -Pperf test-compile exec:exec "-Djmh.args=TaskInvokerBenchmark -prof gc"
+
+# 产出 JSON 结果用于基线对比
+mvnw.cmd -Pperf test-compile exec:exec "-Djmh.args=.* -rf json -rff target/jmh-result.json"
+```
+
+当前骨架覆盖：`TaskInvokerBenchmark`（接口 Bean 索引命中、反射通道缓存、`canResolve` 缓存，含 handler 数量参数对比）、`ExecutionRecordBenchmark`（执行记录构建/UUID/时钟/params 拷贝成本）、`TaskExecutorWrapperBenchmark`（同步直通执行器下 `submit` 单次触发的包装层固定开销与分配量）。
+
 ### 启动独立服务
 
 开发模式（需可达的 PostgreSQL，`spring.datasource.*` 支持环境变量覆盖）：
