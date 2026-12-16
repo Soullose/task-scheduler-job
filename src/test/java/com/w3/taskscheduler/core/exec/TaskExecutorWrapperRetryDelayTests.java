@@ -52,6 +52,9 @@ class TaskExecutorWrapperRetryDelayTests {
 
     @AfterEach
     void tearDown() {
+        if (wrapper != null) {
+            wrapper.destroy();
+        }
         executor.shutdownNow();
     }
 

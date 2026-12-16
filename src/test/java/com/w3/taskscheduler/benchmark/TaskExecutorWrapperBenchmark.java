@@ -68,6 +68,9 @@ public class TaskExecutorWrapperBenchmark {
 
     @TearDown(Level.Trial)
     public void tearDown() {
+        if (wrapper != null) {
+            wrapper.destroy();
+        }
         context.close();
     }
 

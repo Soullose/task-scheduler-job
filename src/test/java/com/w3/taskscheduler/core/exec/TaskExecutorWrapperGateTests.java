@@ -10,16 +10,15 @@ import java.lang.reflect.Field;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
 import org.junit.jupiter.api.AfterEach;
@@ -31,6 +30,7 @@ import com.w3.taskscheduler.core.invoke.TaskInvoker;
 import com.w3.taskscheduler.core.model.ExecutionRecord;
 import com.w3.taskscheduler.core.model.ExecutionStatus;
 import com.w3.taskscheduler.core.model.TaskDefinition;
+import com.w3.taskscheduler.monitor.CountingExecutorService;
 
 /**
  * {@link TaskExecutorWrapper} 并发闸门生命周期测试。
@@ -64,6 +64,9 @@ class TaskExecutorWrapperGateTests {
 
     @AfterEach
     void tearDown() {
+        if (wrapper != null) {
+            wrapper.destroy();
+        }
         executor.shutdownNow();
     }
 
@@ -109,6 +112,10 @@ class TaskExecutorWrapperGateTests {
             }
             return handlerCalls.get() >= 2;
         }, 5000), "业务结束后应重新可以执行（闸门已归还）");
+        assertEquals(
+                1, records.stream().filter(r -> r.status() == ExecutionStatus.TIMEOUT).count(),
+                "卡死任务超时只应产生一条 TIMEOUT 记录，业务最终返回也不得补写"
+        );
     }
 
     // ---------- 业务响应中断：中断使其结束，闸门由业务线程归还，任务不会被永久卡死 ----------
@@ -186,29 +193,74 @@ class TaskExecutorWrapperGateTests {
         assertEquals(0, gateMap().size(), "空闲闸门应被遗忘");
     }
 
-    // ---------- 提交被拒（停机/执行器关闭）：不得泄漏许可 ----------
+    // ---------- 提交被拒（停机/执行器关闭）：记 FAILED 且不残留占用闸门 ----------
 
     @Test
-    void rejectedSubmissionReleasesPermit() throws Exception {
-        ExecutorService rejectAfterFirst = new RejectAfterFirst(
-                Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("reject-vt-", 0).factory())
-        );
+    void rejectedSubmissionRecordsFailedWithoutLeakingGate() throws Exception {
+        ExecutorService closed = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("reject-vt-", 0).factory());
+        closed.shutdownNow();
+        TaskExecutorWrapper rejectingWrapper = new TaskExecutorWrapper(closed, invoker, history);
         try {
-            TaskExecutorWrapper rejectingWrapper = new TaskExecutorWrapper(rejectAfterFirst, invoker, history);
             doAnswer(inv -> null).when(invoker).invoke(any(TaskDefinition.class), any());
 
             TaskDefinition def = def("reject-task", Duration.ofSeconds(5), false);
-            rejectingWrapper.submit(def); // 外层派发成功，内层提交被拒 → 归还许可并记 FAILED
+            rejectingWrapper.submit(def); // 执行器已关闭 → 提交被拒，尚未抢闸门
 
             assertTrue(waitUntil(() -> hasStatus(ExecutionStatus.FAILED), 3000), "被拒提交应记录 FAILED");
             assertEquals(0, recordOf(ExecutionStatus.FAILED).attempts(), "业务未开始，attempts 应为 0");
+            Semaphore gate = gateMap(rejectingWrapper).get(def.taskId());
             assertTrue(
-                    waitUntil(() -> permits(rejectingWrapper, def.taskId()) == 1, 3000),
-                    "提交被拒时业务从未开始，许可必须归还，否则任务会永久 SKIPPED"
+                    gate == null || gate.availablePermits() == 1,
+                    "被拒提交发生在抢闸门之前，不得残留占用闸门，否则任务会永久 SKIPPED"
             );
         } finally {
-            rejectAfterFirst.shutdownNow();
+            rejectingWrapper.destroy();
+            closed.shutdownNow();
         }
+    }
+
+    // ---------- 单虚拟线程改造：每次触发只派发一条业务虚拟线程 ----------
+
+    @Test
+    void triggerDispatchesSingleVirtualThread() throws Exception {
+        CountingExecutorService counting = new CountingExecutorService(
+                Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("single-vt-", 0).factory())
+        );
+        TaskExecutorWrapper singleWrapper = new TaskExecutorWrapper(counting, invoker, history);
+        try {
+            doAnswer(inv -> null).when(invoker).invoke(any(TaskDefinition.class), any());
+            singleWrapper.submit(def("single-vt-task", Duration.ofSeconds(5), false));
+
+            assertTrue(waitUntil(() -> hasStatus(ExecutionStatus.SUCCESS), 3000), "任务应执行成功");
+            assertEquals(1, counting.created(), "每次触发只创建一条虚拟线程（旧实现为 2）");
+            assertTrue(waitUntil(() -> counting.alive() == 0, 3000), "执行结束后存活数应归零");
+        } finally {
+            singleWrapper.destroy();
+            counting.shutdownNow();
+        }
+    }
+
+    // ---------- 外部中断（停机 shutdownNow）：记 INTERRUPTED 并归还闸门 ----------
+
+    @Test
+    void externalInterruptRecordsInterruptedAndReleasesGate() throws Exception {
+        AtomicReference<Thread> worker = new AtomicReference<>();
+        CountDownLatch entered = new CountDownLatch(1);
+        doAnswer(inv -> {
+            worker.set(Thread.currentThread());
+            entered.countDown();
+            Thread.sleep(10_000);
+            return null;
+        }).when(invoker).invoke(any(TaskDefinition.class), any());
+
+        TaskDefinition def = def("interrupt-task", Duration.ofSeconds(30), false);
+        wrapper.submit(def);
+        assertTrue(entered.await(3, TimeUnit.SECONDS), "业务应已开始执行");
+        worker.get().interrupt();
+
+        assertTrue(waitUntil(() -> hasStatus(ExecutionStatus.INTERRUPTED), 3000), "外部中断应记录 INTERRUPTED");
+        assertEquals(1, recordOf(ExecutionStatus.INTERRUPTED).attempts());
+        assertTrue(waitUntil(() -> permits(def.taskId()) == 1, 3000), "外部中断后闸门应归还");
     }
 
     // ---------- helpers ----------
@@ -265,46 +317,4 @@ class TaskExecutorWrapperGateTests {
         );
     }
 
-    /** 第一次提交放行（真实虚拟线程执行），之后的提交一律拒绝，用于模拟停机时执行器已关闭 */
-    private static final class RejectAfterFirst extends AbstractExecutorService {
-        private final ExecutorService delegate;
-        private final AtomicInteger submissions = new AtomicInteger();
-
-        RejectAfterFirst(ExecutorService delegate) {
-            this.delegate = delegate;
-        }
-
-        @Override
-        public void execute(Runnable command) {
-            if (submissions.incrementAndGet() > 1) {
-                throw new RejectedExecutionException("executor closed");
-            }
-            delegate.execute(command);
-        }
-
-        @Override
-        public void shutdown() {
-            delegate.shutdown();
-        }
-
-        @Override
-        public List<Runnable> shutdownNow() {
-            return delegate.shutdownNow();
-        }
-
-        @Override
-        public boolean isShutdown() {
-            return delegate.isShutdown();
-        }
-
-        @Override
-        public boolean isTerminated() {
-            return delegate.isTerminated();
-        }
-
-        @Override
-        public boolean awaitTermination(long timeout, TimeUnit unit) throws InterruptedException {
-            return delegate.awaitTermination(timeout, unit);
-        }
-    }
 }
