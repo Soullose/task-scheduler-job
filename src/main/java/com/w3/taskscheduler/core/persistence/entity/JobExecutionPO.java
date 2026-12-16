@@ -17,22 +17,21 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
+import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import lombok.Data;
 
 @Data
 @Entity
-@Table(
-        name = "t_job_execution", indexes = {
-                @Index(name = "idx_execution_status", columnList = "execution_status"),
-                @Index(name = "idx_end_at", columnList = "end_at")
-        }, comment = "任务执行纪录表"
-)
+@Table(name = "t_job_execution", indexes = {
+        @Index(name = "idx_execution_status", columnList = "execution_status"),
+        @Index(name = "idx_end_at", columnList = "end_at")
+}, comment = "任务执行纪录表")
 public class JobExecutionPO {
 
     @Id
     @Column(name = "id", comment = "主键id")
-    private String id = UuidCreator.getTimeOrderedEpoch().toString();
+    private String id;
 
     @Column(name = "execution_id", comment = "本次执行唯一ID")
     private String executionId;
@@ -70,9 +69,16 @@ public class JobExecutionPO {
     // @Column(name = "exit_code")
     private Integer exitCode;
 
+    @PrePersist
+    public void assignId() {
+        if (id == null || id.isBlank()) {
+            id = UuidCreator.getTimeOrderedEpoch().toString();
+        }
+    }
+
     public static JobExecutionPO from(ExecutionRecord r) {
         JobExecutionPO jobExecutionPO = new JobExecutionPO();
-        jobExecutionPO.setId(UuidCreator.getTimeOrderedEpoch().toString());
+        // jobExecutionPO.setId(UuidCreator.getTimeOrderedEpoch().toString());
         jobExecutionPO.setExecutionId(r.executionId());
         jobExecutionPO.setTaskName(r.taskName());
         jobExecutionPO.setCron(r.cron());
