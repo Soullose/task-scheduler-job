@@ -454,7 +454,27 @@ public class MyTaskHandler implements ScheduledTaskHandler {
 | handler Bean         | 实现 `ScheduledTaskHandler` 并注册为 Bean（或提供 `execute(TaskContext)` 的普通类）                                                                                                                                                                                                                                                                            |
 | 可选依赖             | `spring-boot-starter-data-jpa` 为硬依赖；`webmvc` / `actuator` / JDBC 驱动已标 `optional`，宿主按需引入                                                                                                                                                                                                                                                        |
 
-**多数据源宿主注意**：库的仓库跟随 Boot 默认 JPA 装配（宿主 primary `EntityManagerFactory`）。宿主若显式声明了 `@EntityScan` / `@EnableJpaRepositories`，Boot 的自动扫描整体退让、包追加不再生效——需宿主自行把 `com.w3.taskscheduler.core.persistence.entity` / `...persistence.repository` 加入扫描范围（绑定到预期承载调度元数据的数据源）。
+**多数据源宿主注意**：库的仓库默认跟随 Boot 自动 JPA 装配（宿主 primary `EntityManagerFactory`）。多数据源宿主通常显式声明 `@EnableJpaRepositories` / `@EntityScan`，此时 Boot 的自动扫描整体退让、包追加不再生效——需宿主手动把库的持久化包加入**承载调度元数据的那个数据源**的扫描范围，共两处（缺一启动即失败）：
+
+1. **仓库包**：该数据源对应的 `@EnableJpaRepositories` 的 `basePackages` 追加 `com.w3.taskscheduler.core.persistence.repository`（漏加报 `SchedulerJobRepository` / `ExecutionRecordRepository` Bean 缺失）：
+
+   ```java
+   @EnableJpaRepositories(
+           basePackages = { "com.example.host.repository",
+                   "com.w3.taskscheduler.core.persistence.repository" },
+           // 宿主原有的 excludeFilters 等属性照常保留
+           entityManagerFactoryRef = "njEntityManagerFactory",
+           transactionManagerRef = "njTransactionManager")
+   ```
+
+2. **实体包**：同一 `EntityManagerFactory` 的 `packagesToScan`（或 `@EntityScan`）追加 `com.w3.taskscheduler.core.persistence.entity`（漏加报 `Not a managed type`）：
+
+   ```java
+   emf.setPackagesToScan("com.example.host.entity",
+           "com.w3.taskscheduler.core.persistence.entity");
+   ```
+
+调度表（`t_scheduler_job` / `t_job_execution`）随之落在该数据源指向的库。事务方面：仓库自身事务走 `transactionManagerRef` 指定的事务管理器；但管理 REST（`TaskAdminService`）的 `@Transactional` 未指定 qualifier，按类型解析到宿主 **primary** 事务管理器——多事务管理器宿主请把承载调度元数据的那个标为 `@Primary`，否则管理接口运行期无法确定事务管理器。
 
 ### 配置示例（仅列当前已实现的配置键，值由宿主维护）
 

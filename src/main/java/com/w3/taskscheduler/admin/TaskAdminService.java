@@ -9,8 +9,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.f4b6a3.uuid.UuidCreator;
 import com.w3.taskscheduler.admin.dto.TaskUpsertRequest;
 import com.w3.taskscheduler.admin.dto.TaskView;
@@ -21,6 +19,9 @@ import com.w3.taskscheduler.core.scheduler.SchedulerService;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 任务管理服务：REST 修改任务数据的管理路径。
@@ -41,7 +42,7 @@ import lombok.extern.slf4j.Slf4j;
 public class TaskAdminService {
 
     /** params 序列化/解析用（本地自建，不依赖容器是否配置 ObjectMapper Bean） */
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = JsonMapper.builder().build();
 
     private final SchedulerJobRepository repository;
     /** 复用库行→TaskDefinition 的映射与校验（toTaskDefinition 不依赖仓库，可直接做写前校验） */
@@ -52,8 +53,10 @@ public class TaskAdminService {
 
     public List<TaskView> list() {
         return repository.findAll().stream()
-                .sorted(Comparator.comparing(SchedulerJobPO::getName, Comparator.nullsLast(Comparator.naturalOrder()))
-                        .thenComparing(SchedulerJobPO::getId))
+                .sorted(
+                        Comparator.comparing(SchedulerJobPO::getName, Comparator.nullsLast(Comparator.naturalOrder()))
+                                .thenComparing(SchedulerJobPO::getId)
+                )
                 .map(this::toView)
                 .toList();
     }
@@ -147,8 +150,10 @@ public class TaskAdminService {
             schedulerService.reload();
         } catch (RuntimeException e) {
             log.error("event=admin.reload.failed id={}", id, e);
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
-                    "DB 已更新(id=" + id + ")但 reload 未生效: " + e.getMessage(), e);
+            throw new ResponseStatusException(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "DB 已更新(id=" + id + ")但 reload 未生效: " + e.getMessage(), e
+            );
         }
     }
 
@@ -181,7 +186,8 @@ public class TaskAdminService {
         return new TaskView(
                 po.getId(), po.getName(), po.isEnable(), po.getTrigger(), po.getCron(), po.getInterval(),
                 po.getIntervalMode(), po.getRunOnStartup(), po.getHandler(), po.getDescription(), po.getTimeOut(),
-                po.getMaxRetries(), po.getRetryDelay(), po.getAllowConcurrent(), readParams(po.getParams()));
+                po.getMaxRetries(), po.getRetryDelay(), po.getAllowConcurrent(), readParams(po.getParams())
+        );
     }
 
     /** params JSON 对象 → 文本存储；非法序列化场景抛 400 语义异常 */
@@ -191,7 +197,7 @@ public class TaskAdminService {
         }
         try {
             return MAPPER.writeValueAsString(params);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "params 序列化失败: " + e.getMessage());
         }
     }
@@ -203,7 +209,7 @@ public class TaskAdminService {
         }
         try {
             return MAPPER.readValue(text, Object.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             return text;
         }
     }

@@ -107,7 +107,7 @@
         </dependency>
 
         <dependency>
-            <groupId>com.fasterxml.jackson.dataformat</groupId>
+            <groupId>tools.jackson.dataformat</groupId>
             <artifactId>jackson-dataformat-yaml</artifactId>
         </dependency>
 
@@ -324,7 +324,7 @@
                                 <argument>-Xmx1g</argument>
                                 <argument>-Djmh.args=${jmh.args}</argument>
                                 <argument>-cp</argument>
-                                <classpath/>
+                                <classpath />
                                 <argument>com.w3.taskscheduler.benchmark.JmhRunner</argument>
                             </arguments>
                         </configuration>
