@@ -33,7 +33,7 @@
 
         </fileSet>
         <fileSet>
-            <directory>${project.basedir}/src/main/dist</directory>
+            <directory>${maven.multiModuleProjectDirectory}/assembly/dist</directory>
             <outputDirectory></outputDirectory>
             <includes>
                 <include>start.bat</include>
