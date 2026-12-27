@@ -1,11 +1,11 @@
 package com.w3.taskscheduler.core.persistence.entity;
 
 import org.hibernate.Length;
-
-import com.github.f4b6a3.uuid.UuidCreator;
+import org.hibernate.annotations.UuidGenerator;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.Data;
@@ -34,8 +34,10 @@ import lombok.Data;
 public class SchedulerJobPO {
 
     @Id
+    @GeneratedValue
+    @UuidGenerator(style = UuidGenerator.Style.VERSION_7)
     @Column(name = "id", length = 50, nullable = false, comment = "主键（即调度 taskId）")
-    private String id = UuidCreator.getTimeOrderedEpoch().toString();
+    private String id;
 
     @Column(name = "name", length = 200, nullable = false, comment = "任务名")
     private String name;

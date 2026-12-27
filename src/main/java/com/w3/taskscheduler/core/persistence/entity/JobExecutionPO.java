@@ -5,9 +5,9 @@ import java.util.Map;
 
 import org.hibernate.Length;
 import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
 
-import com.github.f4b6a3.uuid.UuidCreator;
 import com.w3.taskscheduler.core.model.ExecutionRecord;
 import com.w3.taskscheduler.core.model.ExecutionStatus;
 
@@ -15,9 +15,9 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
-import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import lombok.Data;
 
@@ -30,6 +30,8 @@ import lombok.Data;
 public class JobExecutionPO {
 
     @Id
+    @GeneratedValue
+    @UuidGenerator(style = UuidGenerator.Style.VERSION_7)
     @Column(name = "id", comment = "主键id")
     private String id;
 
@@ -68,13 +70,6 @@ public class JobExecutionPO {
 
     // @Column(name = "exit_code")
     private Integer exitCode;
-
-    @PrePersist
-    public void assignId() {
-        if (id == null || id.isBlank()) {
-            id = UuidCreator.getTimeOrderedEpoch().toString();
-        }
-    }
 
     public static JobExecutionPO from(ExecutionRecord r) {
         JobExecutionPO jobExecutionPO = new JobExecutionPO();
