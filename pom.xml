@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"
-    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-    xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>org.springframework.boot</groupId>
@@ -302,8 +302,8 @@
         <!--
           perf：运行 JMH 微基准（基准类位于 src/test/java/com/w3/taskscheduler/benchmark，*Benchmark 不会被 surefire 当成测试）。
           用法：
-            mvn -Pperf test-compile exec:exec                                   # 跑全部基准（默认 jmh.args=.*）
-            mvn -Pperf test-compile exec:exec -Djmh.args="TaskInvokerBenchmark -prof gc"
+            mvn -Pperf clean test-compile exec:exec                                   # 跑全部基准（默认 jmh.args=.*）
+            mvn -Pperf clean test-compile exec:exec -Djmh.args="TaskInvokerBenchmark -prof gc"
           结果可加 "-rf json -rff target/jmh-result.json" 产出 JSON 供基线对比。
         -->
         <profile>
@@ -316,7 +316,7 @@
                     <plugin>
                         <groupId>org.codehaus.mojo</groupId>
                         <artifactId>exec-maven-plugin</artifactId>
-                        <version>3.5.0</version>
+                        <version>3.8.0</version>
                         <configuration>
                             <executable>java</executable>
                             <classpathScope>test</classpathScope>
