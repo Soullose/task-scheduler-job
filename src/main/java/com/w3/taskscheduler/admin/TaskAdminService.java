@@ -9,7 +9,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import com.github.f4b6a3.uuid.UuidCreator;
 import com.w3.taskscheduler.admin.dto.TaskUpsertRequest;
 import com.w3.taskscheduler.admin.dto.TaskView;
 import com.w3.taskscheduler.core.config.DatabaseTaskConfigLoader;
@@ -70,9 +69,7 @@ public class TaskAdminService {
     @Transactional
     public TaskView create(TaskUpsertRequest request) {
         String id = request.id() == null || request.id().isBlank() ? null : request.id().trim();
-        if (id == null) {
-            id = UuidCreator.getTimeOrderedEpoch().toString();
-        } else if (repository.existsById(id)) {
+        if (repository.existsById(id)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "任务已存在: " + id);
         }
         SchedulerJobPO po = toPo(request, id);

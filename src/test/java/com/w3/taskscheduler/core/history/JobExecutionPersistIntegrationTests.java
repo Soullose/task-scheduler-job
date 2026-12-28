@@ -16,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import com.w3.taskscheduler.TaskSchedulerJobApplication;
 import com.w3.taskscheduler.core.model.ExecutionRecord;
 import com.w3.taskscheduler.core.model.ExecutionStatus;
 
@@ -29,7 +30,17 @@ import com.w3.taskscheduler.core.model.ExecutionStatus;
  * 这里再用时间阈值判断只会引入 flaky。
  * </p>
  */
-@SpringBootTest(classes = com.w3.taskscheduler.TaskSchedulerJobApplication.class)
+@SpringBootTest(
+        classes = TaskSchedulerJobApplication.class, properties = {
+                "spring.datasource.url=jdbc:h2:mem:scheduler-host;DB_CLOSE_DELAY=-1",
+                "spring.datasource.driver-class-name=org.h2.Driver",
+                "spring.datasource.username=sa",
+                "spring.datasource.password=",
+                "spring.jpa.hibernate.ddl-auto=create-drop",
+                "scheduler.timezone=Asia/Shanghai",
+                "scheduler.task-config-location=classpath:hostapp/host-tasks.yaml"
+        }
+)
 class JobExecutionPersistIntegrationTests {
 
     private static final Duration VISIBLE_TIMEOUT = Duration.ofSeconds(10);

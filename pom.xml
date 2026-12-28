@@ -71,7 +71,8 @@
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
-            <scope>test</scope>
+            <optional>true</optional>
+            <scope>runtime</scope>
         </dependency>
 
         <!-- 仅测试/基准用：JMH 微基准骨架（src/test/java/com/w3/taskscheduler/benchmark），不进入发布的库 jar -->
@@ -125,6 +126,23 @@
             <scope>runtime</scope>
             <optional>true</optional>
         </dependency>
+        <!-- SQLite JDBC 驱动 -->
+        <dependency>
+            <groupId>org.xerial</groupId>
+            <artifactId>sqlite-jdbc</artifactId>
+            <scope>runtime</scope>
+            <optional>true</optional>
+            <version>3.55.0.0</version>
+        </dependency>
+
+        <!-- Hibernate 社区方言包 (包含 SQLiteDialect) -->
+        <dependency>
+            <groupId>org.hibernate.orm</groupId>
+            <artifactId>hibernate-community-dialects</artifactId>
+            <!-- Spring Boot 的依赖管理通常会处理版本，也可显式指定 -->
+            <optional>true</optional>
+        </dependency>
+
         <dependency>
             <groupId>com.github.f4b6a3</groupId>
             <artifactId>uuid-creator</artifactId>

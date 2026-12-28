@@ -173,7 +173,7 @@ class HostAutoConfigurationTests {
     @Test
     void 任务表中的宿主任务可加载_手动触发并落库() throws Exception {
         SchedulerJobPO po = new SchedulerJobPO();
-        po.setId("host-task-1");
+        // po.setId("host-task-1");
         po.setName("host_task");
         po.setEnable(true);
         po.setTrigger("cron");
@@ -181,11 +181,12 @@ class HostAutoConfigurationTests {
         po.setHandler(HostProbeHandler.class.getName());
         po.setTimeOut("10s");
         po.setParams("{\"source\":\"host\"}");
-        schedulerJobRepository.save(po);
+        SchedulerJobPO save = schedulerJobRepository.save(po);
+        ;
 
         schedulerService.reload(); // 任务表有行 → 以 DB 为准
 
-        schedulerService.triggerTask("host-task-1"); // 手动触发一次（不写库）
+        schedulerService.triggerTask(save.getId()); // 手动触发一次（不写库）
 
         JobExecutionPO record = awaitRecord("host_task");
         assertNotNull(record, "手动触发应产生一条落库的执行记录");

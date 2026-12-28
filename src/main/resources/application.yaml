@@ -9,10 +9,10 @@ spring:
   datasource:
     type: com.zaxxer.hikari.HikariDataSource
     # 数据库连接凭据统一由环境变量注入，仓库中不得保存真实地址/账号/密码
-    url: ${DB_URL}
-    username: ${DB_USERNAME}
-    password: ${DB_PASSWORD}
-    driver-class-name: ${DB_DRIVER:org.postgresql.Driver}
+    url: ${DB_URL:jdbc:h2:file:./db/task-scheduler;MODE=MySQL;DATABASE_TO_LOWER=TRUE;NON_KEYWORDS=TRIGGER,INTERVAL;AUTO_SERVER=TRUE}
+    username: ${DB_USERNAME:sa}
+    password: ${DB_PASSWORD:}
+    driver-class-name: ${DB_DRIVER:org.h2.Driver}
     hikari:
       minimum-idle: 5
       maximum-pool-size: 10
@@ -39,6 +39,9 @@ management:
   endpoint:
     health:
       show-details: always
+
+server:
+  port: 18080
 
 scheduler:
   timezone: "Asia/Shanghai" # 调度时区（cron 计算基准），默认系统时区

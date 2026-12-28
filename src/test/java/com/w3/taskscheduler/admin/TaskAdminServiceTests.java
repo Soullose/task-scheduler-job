@@ -52,6 +52,14 @@ class TaskAdminServiceTests {
     @Test
     void createWithoutIdGeneratesIdSavesAndReloads() {
         when(repository.existsById(anyString())).thenReturn(false);
+        // 模拟 Hibernate 生成器：save 时若 ID 为空则回填
+        when(repository.save(any(SchedulerJobPO.class))).thenAnswer(inv -> {
+            SchedulerJobPO po = inv.getArgument(0);
+            if (po.getId() == null) {
+                po.setId("generated-uuid"); // 或 UUID.randomUUID().toString()
+            }
+            return po;
+        });
         TaskUpsertRequest request = validRequest(null);
 
         TaskView view = service.create(request);
@@ -69,8 +77,10 @@ class TaskAdminServiceTests {
     void createWithDuplicateIdConflicts() {
         when(repository.existsById("dup")).thenReturn(true);
 
-        ResponseStatusException e = assertThrows(ResponseStatusException.class,
-                () -> service.create(validRequest("dup")));
+        ResponseStatusException e = assertThrows(
+                ResponseStatusException.class,
+                () -> service.create(validRequest("dup"))
+        );
 
         assertEquals(HttpStatus.CONFLICT, e.getStatusCode());
         verify(repository, never()).save(any());
@@ -82,8 +92,10 @@ class TaskAdminServiceTests {
         when(loader.toTaskDefinition(any())).thenThrow(new IllegalArgumentException("cron 非法: bad"));
         TaskUpsertRequest request = validRequest(null);
 
-        ResponseStatusException e = assertThrows(ResponseStatusException.class,
-                () -> service.create(request));
+        ResponseStatusException e = assertThrows(
+                ResponseStatusException.class,
+                () -> service.create(request)
+        );
 
         assertEquals(HttpStatus.BAD_REQUEST, e.getStatusCode());
         assertTrue(e.getReason().contains("cron 非法"), e.getReason());
@@ -107,8 +119,10 @@ class TaskAdminServiceTests {
     void updateNotFoundReturns404() {
         when(repository.findById("missing")).thenReturn(Optional.empty());
 
-        ResponseStatusException e = assertThrows(ResponseStatusException.class,
-                () -> service.update("missing", validRequest(null)));
+        ResponseStatusException e = assertThrows(
+                ResponseStatusException.class,
+                () -> service.update("missing", validRequest(null))
+        );
 
         assertEquals(HttpStatus.NOT_FOUND, e.getStatusCode());
         verify(repository, never()).save(any());
@@ -120,7 +134,8 @@ class TaskAdminServiceTests {
         when(repository.findById("t1")).thenReturn(Optional.of(row("t1", false)));
         TaskUpsertRequest request = new TaskUpsertRequest(
                 null, "renamed", true, null, "0/5 * * * * ?", null, null, null,
-                "com.w3.taskscheduler.jobs.handler.TestHandler", "desc", null, 2, null, null, Map.of("k", "v"));
+                "com.w3.taskscheduler.jobs.handler.TestHandler", "desc", null, 2, null, null, Map.of("k", "v")
+        );
 
         TaskView view = service.update("t1", request);
 
@@ -199,8 +214,10 @@ class TaskAdminServiceTests {
         org.mockito.Mockito.doThrow(new IllegalStateException("scheduler stopped"))
                 .when(schedulerService).reload();
 
-        ResponseStatusException e = assertThrows(ResponseStatusException.class,
-                () -> service.create(validRequest(null)));
+        ResponseStatusException e = assertThrows(
+                ResponseStatusException.class,
+                () -> service.create(validRequest(null))
+        );
 
         assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, e.getStatusCode());
         assertTrue(e.getReason().contains("DB 已更新"), e.getReason());
@@ -214,7 +231,8 @@ class TaskAdminServiceTests {
         params.put("batch-size", 100);
         return new TaskUpsertRequest(
                 id, "db_sync", true, "cron", "0/5 * * * * ?", null, null, null,
-                "com.w3.taskscheduler.jobs.handler.TestHandler", "描述", "60s", 3, "5s", false, params);
+                "com.w3.taskscheduler.jobs.handler.TestHandler", "描述", "60s", 3, "5s", false, params
+        );
     }
 
     private static SchedulerJobPO row(String id, boolean enable) {
