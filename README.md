@@ -207,7 +207,7 @@ build/scheduler/
 3. 执行 `java $JAVA_OPTS -jar server/task-scheduler.jar --scheduler.task-config-location=file:<脚本目录>/conf/scheduler/tasks.yaml <额外参数>`（`start.bat` 额外先执行 `chcp 65001` 并设置 `-Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8`）。支持通过环境变量 `JAVA_OPTS` 传 JVM 参数、脚本末尾追加 Spring 参数。
 4. 也可以不用脚本，直接用系统 Java 运行发布目录中的 jar：`java -jar build/scheduler/server/task-scheduler.jar`（此时不指定外部 YAML，走 jar 内 `classpath:scheduler/tasks.yaml`）。
 
-> **`dev.cmd` 注意**：`assembly/dist.xml` 会把 `assembly/dist/dev.cmd` 一起复制进发布目录。该脚本内硬编码了一组 PostgreSQL 连接环境变量（含明文密码），属于本地开发调试脚本，不建议用于部署；部署时请使用 `start.bat` / `start.sh` 并通过环境变量显式传入数据源配置。另注意它只连接启动环境，与 `start.bat` 一样要求 `jdk/` 中已放好 JDK 25 且 `server/task-scheduler.jar` 已打包存在（直接在 `assembly/dist/` 素材目录运行会因找不到二者而报错退出）。
+> **`dev.cmd` 与 `start.bat` 的区别**：两者都会被 `assembly/dist.xml` 复制进 `build/scheduler/`。当前 `dev.cmd` 是 Windows 本地调试脚本：在脚本内用 `set` 固定了 PostgreSQL 的 `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` / `DB_DRIVER`（**会覆盖外部同名环境变量**），切换到脚本目录作为工作目录，并把 `java.io.tmpdir` 指向脚本旁的 `temp/` 子目录（避开系统 Temp 不可写导致的 `AccessDeniedException`）。而 `start.bat` / `start.sh` 不覆盖数据源配置，走 `application.yaml` 默认或外部传入的 `DB_*` 环境变量，更适合按环境部署。两种脚本都要求同级的 `jdk/bin/java`（需手动放入 JDK 25）和 `server/task-scheduler.jar` 已存在，因此要在 `build/scheduler/` 下运行（直接在 `assembly/dist/` 素材目录运行会因找不到二者而报错退出）。
 
 > **为什么 `app` 下 `repackage` 配置了 `<includeOptional>true</includeOptional>`**：
 >
@@ -620,7 +620,7 @@ task-scheduler-job/
 │   └── dist/                          # 发布目录素材
 │       ├── start.bat                  # Windows 启动脚本
 │       ├── start.sh                   # Linux/macOS 启动脚本
-│       ├── dev.cmd                    # 历史开发调试脚本（含硬编码 DB 配置，不建议使用）
+│       ├── dev.cmd                    # Windows 本地调试脚本（固定 PG 连接环境变量 + 本地 temp 目录）
 │       └── jdk/README.txt             # JDK/JRE 手动放置说明
 ├── build/                             # -Papp package 实际输出目录（.gitignore 忽略）
 │   └── scheduler/                     # 发布目录（conf/、server/、jdk/、start.bat、start.sh、dev.cmd）
