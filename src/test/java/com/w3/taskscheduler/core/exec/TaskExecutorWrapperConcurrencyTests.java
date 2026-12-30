@@ -32,11 +32,7 @@ import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
-
+import com.github.f4b6a3.uuid.UuidCreator;
 import com.w3.taskscheduler.config.SchedulerExecutors;
 import com.w3.taskscheduler.core.history.ExecutionHistoryStore;
 import com.w3.taskscheduler.core.history.ExecutionPersistExecutor;
@@ -51,7 +47,10 @@ import com.w3.taskscheduler.core.persistence.entity.JobExecutionPO;
 import com.w3.taskscheduler.core.persistence.repository.ExecutionRecordRepository;
 import com.w3.taskscheduler.monitor.CountingExecutorService;
 
-import com.github.f4b6a3.uuid.UuidCreator;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 /**
  * P1-1（单虚拟线程 + 独立超时定时器）并发验证：
@@ -66,14 +65,19 @@ import com.github.f4b6a3.uuid.UuidCreator;
  * <li>removeOnCancelPolicy 开关对比：关闭时已取消任务滞留队列，开启时立即移除。</li>
  * </ul>
  *
- * <p>默认使用短时长跑全部断言；完整长压测（sleep 30s / interval 1s × 60s）通过系统属性或环境变量开启：</p>
+ * <p>
+ * 默认使用短时长跑全部断言；完整长压测（sleep 30s / interval 1s × 60s）通过系统属性或环境变量开启：
+ * </p>
+ * 
  * <pre>
  * mvnw.cmd test "-Dtest=TaskExecutorWrapperConcurrencyTests" "-Dscheduler.perf.full=true"
  * # 或 SCHEDULER_PERF_FULL=true
  * </pre>
  *
- * <p>分配量（B/op）用现有 JMH 基准观察：
- * {@code mvnw.cmd -Pperf test-compile exec:exec "-Djmh.args=TaskExecutorWrapperBenchmark -prof gc"}。</p>
+ * <p>
+ * 分配量（B/op）用现有 JMH 基准观察：
+ * {@code mvnw.cmd -Pperf test-compile exec:exec "-Djmh.args=TaskExecutorWrapperBenchmark -prof gc"}。
+ * </p>
  */
 class TaskExecutorWrapperConcurrencyTests {
 
@@ -162,14 +166,15 @@ class TaskExecutorWrapperConcurrencyTests {
         try {
             long totalStart = System.nanoTime();
             for (int i = 0; i < n; i++) {
-                int idx = i;
+                // int idx = i;
                 TaskDefinition def = def("fast-legacy-" + i, "fast-legacy-" + i, LONG_TIMEOUT, 0, Map.of("index", i));
                 submitTimes[i] = System.nanoTime();
                 counting.submit(() -> {
                     ExecutionRecord.Builder rec = ExecutionRecord.start(def);
                     Callable<Void> body = () -> {
                         invoker.invoke(
-                                def, new TaskContext(UuidCreator.getTimeOrderedEpoch().toString(), def, rec.triggeredAt())
+                                def,
+                                new TaskContext(UuidCreator.getTimeOrderedEpoch().toString(), def, rec.triggeredAt())
                         );
                         return null;
                     };
@@ -358,8 +363,10 @@ class TaskExecutorWrapperConcurrencyTests {
             long p99Tail = percentile(tails, 0.99);
             long maxTail = maxOf(tails);
             long warnCount = appender.list.stream()
-                    .filter(e -> e.getLevel() == Level.WARN && e.getMessage() != null
-                            && e.getMessage().contains("event=task.stuck"))
+                    .filter(
+                            e -> e.getLevel() == Level.WARN && e.getMessage() != null
+                                    && e.getMessage().contains("event=task.stuck")
+                    )
                     .count();
             long startedTimeouts = history.items.stream()
                     .filter(r -> r.record.status() == ExecutionStatus.TIMEOUT && r.record.attempts() > 0)

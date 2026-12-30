@@ -279,6 +279,8 @@
                                 </goals>
                                 <configuration>
                                     <classifier>exec</classifier>
+                                    <!-- 新增下面这一行：把 optional 依赖也打进 fat jar -->
+                                    <includeOptional>true</includeOptional>
                                 </configuration>
                             </execution>
                         </executions>

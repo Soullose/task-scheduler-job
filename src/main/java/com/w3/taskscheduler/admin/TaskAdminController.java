@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.w3.taskscheduler.admin.dto.TaskUpsertRequest;
@@ -25,6 +26,7 @@ import lombok.extern.slf4j.Slf4j;
  */
 @Slf4j
 @RestController
+@RequestMapping("/api")
 @RequiredArgsConstructor
 public class TaskAdminController {
 
@@ -32,29 +34,29 @@ public class TaskAdminController {
 
     // ---------- 查询 ----------
 
-    @GetMapping("/api/tasks")
+    @GetMapping("/tasks")
     public List<TaskView> list() {
         return service.list();
     }
 
-    @GetMapping("/api/tasks/{id}")
+    @GetMapping("/tasks/{id}")
     public TaskView get(@PathVariable String id) {
         return service.get(id);
     }
 
     // ---------- 增删改（写 DB + 自动 reload） ----------
 
-    @PostMapping("/api/tasks")
+    @PostMapping("/tasks")
     public ResponseEntity<TaskView> create(@RequestBody TaskUpsertRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.create(request));
     }
 
-    @PutMapping("/api/tasks/{id}")
+    @PutMapping("/tasks/{id}")
     public TaskView update(@PathVariable String id, @RequestBody TaskUpsertRequest request) {
         return service.update(id, request);
     }
 
-    @DeleteMapping("/api/tasks/{id}")
+    @DeleteMapping("/tasks/{id}")
     public ResponseEntity<Void> delete(@PathVariable String id) {
         service.delete(id);
         return ResponseEntity.noContent().build();
@@ -62,17 +64,17 @@ public class TaskAdminController {
 
     // ---------- 启停（写 DB enable 列 + 自动 reload） / 手动触发（不写库） ----------
 
-    @PostMapping("/api/tasks/{id}/enable")
+    @PostMapping("/tasks/{id}/enable")
     public TaskView enable(@PathVariable String id) {
         return service.setEnabled(id, true);
     }
 
-    @PostMapping("/api/tasks/{id}/disable")
+    @PostMapping("/tasks/{id}/disable")
     public TaskView disable(@PathVariable String id) {
         return service.setEnabled(id, false);
     }
 
-    @PostMapping("/api/tasks/{id}/trigger")
+    @PostMapping("/tasks/{id}/trigger")
     public ResponseEntity<Void> trigger(@PathVariable String id) {
         service.trigger(id);
         return ResponseEntity.ok().build();
@@ -80,7 +82,7 @@ public class TaskAdminController {
 
     // ---------- 手动 reload（DB 无变化时 no-op） ----------
 
-    @PostMapping("/api/reload")
+    @PostMapping("/reload")
     public ResponseEntity<Void> reload() {
         service.reload();
         return ResponseEntity.ok().build();

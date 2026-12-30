@@ -25,7 +25,7 @@ set "JAR_PATH=%BASE_DIR%server\task-scheduler.jar"
 rem ===== business DB (spring.datasource, PostgreSQL test db IGIX_8Y) =====
 rem A literal percent sign must be doubled inside a .bat/.cmd file, hence -c%%20TimeZone.
 set "DB_URL=jdbc:postgresql://118.178.89.112:54132/IGIX_8Y?options=-c%%20TimeZone=Asia/Shanghai"
-set "DB_USER_NAME=admin"
+set "DB_USERNAME=admin"
 set "DB_PASSWORD=Jzs0ft724@"
 set "DB_DRIVER=org.postgresql.Driver"
 
@@ -44,5 +44,18 @@ if not exist "%JAR_PATH%" (
     exit /b 1
 )
 
+rem Fix the working directory (= JVM user.dir = app dir). data_exchange is created one
+rem level up, i.e. next to the deploy directory (D:\XXX\XXX -> D:\XXX\data_exchange).
+cd /d "%BASE_DIR%"
+
+rem Log / heap dump location: logback writes .\logs\ebuy.log and rolls it at 5MB into
+rem .\logs\ebuy-<date>.N.log.gz
+if not exist "%BASE_DIR%logs" mkdir "%BASE_DIR%logs"
+
+rem Tomcat needs a writable java.io.tmpdir (multipart uploads land there too). On some
+rem Windows boxes %TEMP% is not writable and startup dies with
+rem "Unable to create tempDir ... AccessDeniedException", so pin it under the app dir.
+if not exist "%BASE_DIR%temp" mkdir "%BASE_DIR%temp"
+
 echo Using Java: "%JAVA_EXE%"
-"%JAVA_EXE%" %JAVA_OPTS% -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -jar "%JAR_PATH%" --scheduler.task-config-location=file:%BASE_DIR%conf\scheduler\tasks.yaml %*
+"%JAVA_EXE%" %JAVA_OPTS% -Djava.io.tmpdir="%BASE_DIR%temp" -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -jar "%JAR_PATH%" --scheduler.task-config-location=file:%BASE_DIR%conf\scheduler\tasks.yaml %*
